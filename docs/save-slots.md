@@ -10,7 +10,7 @@ The vanilla `cc_save.dat` is never written while mods are loaded.
 | `hc_slotN.dat` / `.bak` | the save of slot N (same format as `cc_save.dat`, plus one record per addon character) |
 | `hc_slotN.meta` | slot name, dates, HookCrashers version, addon character order, mods and versions, kept characters of removed mods |
 | `hc_slotN.dat.old` | the slot file as it was before the last character rearrangement |
-| `hc_slots.cfg` | the slot used last (`active=N`) |
+| `hc_slots.cfg` | the slot used last (`active=N`) and the modpacks whose old save was imported (`imported=<manifest>`) |
 | `hc_trash_slotN.*` | deleted slots |
 | `hcpbp.dat` | PBP config, shared by all slots |
 
@@ -33,23 +33,47 @@ The last dword of the plaintext is the checksum of native `0x130EE0`.
 
 ## Character remapping
 
-The metadata stores the addon character list the save was written with. Before
-the game reads a slot, HookCrashers compares it with the characters now
+The metadata stores the addon character list the save was written with, as
+keys `<mod>/<character id>`: the manifest name of the mod that called
+`RegisterCharacter` in lower snake case (`Halloween Variety Pack` ->
+`halloween_variety_pack`), then the id it passed (`halloween_variety_pack/pumpkin`; a repeated id in the same mod gets
+`#2`, `#3`...). The 32 base characters always keep their fixed records. Before
+the game reads a slot, HookCrashers compares the list with the characters now
 registered and, if they differ, rebuilds the file (`src/Save/SaveLayout.cpp`):
 
-- characters still installed keep their own record, wherever they move;
+- characters still installed keep their own record, wherever they move
+  (other load order, characters added or reordered inside a mod, a mod updated);
+- two mods may register the same id: the keys differ by mod name;
 - characters of removed mods are stored in the metadata (`stash=`);
 - they are put back when the mod returns;
 - new characters get their default data;
 - the workshop characters and keybinds move after the addons.
 
+Metadata written by 5.3.0 has bare ids; they are upgraded to
+`<mod>/<id>` the first time the slot is loaded (matched in registration order
+among equal ids). The global block (`0x00`–`0x40`) holds options and unlock
+flags, not character indices, so it is never rewritten.
+
+Renaming a mod (its manifest `name`) changes its keys: its characters are
+stashed and the renamed mod's characters start from default data.
+
 ## Locked slots
 
 Mods that register addon characters are stored in the metadata with a `save`
-flag (`mod=Name\tversion\tsave`). When one of them is missing or has another
-version, the slot is locked: the menu does not offer Play and the slot is
-never loaded or remapped. Adding character mods is allowed (the new
+flag (`mod=Name\tversion\tsave`). When one of them is missing, the slot is
+locked: the menu does not offer Play and the slot is never loaded or
+remapped. A save mod with another version is only shown in orange: its
+characters are remapped by key. Adding character mods is allowed (the new
 characters get default data); mods without characters never lock a slot.
+
+## Saves from before 5.3.0
+
+Until 5.2.0 each modpack had its own save, `hc_<manifest>.dat` (named after
+the first mod's manifest). The first time slots run with a given manifest,
+that file is copied into the first free slot, which becomes the active one;
+the original is kept. Each manifest is imported once (`imported=` in
+`hc_slots.cfg`), so playing several modpacks brings each old save into its
+own slot. A 5.3.0 import into slot 1 is recognised by the slot name.
 
 ## Switching slots
 

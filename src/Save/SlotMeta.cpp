@@ -198,7 +198,9 @@ ModSummary Summarize(const std::vector<ModComparison>& comparison) {
 }
 
 bool IsBlocking(const ModComparison& entry) {
-    return entry.touchesSave && (entry.state == ModState::Missing || entry.state == ModState::Outdated);
+    // An updated mod only reorders or adds characters, which Remap handles by key;
+    // only a missing character mod locks the slot.
+    return entry.touchesSave && entry.state == ModState::Missing;
 }
 
 bool IsBlocked(const std::vector<ModComparison>& comparison) {

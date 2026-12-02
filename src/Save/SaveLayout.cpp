@@ -25,6 +25,72 @@ std::vector<std::string> MakeKeys(const std::vector<std::string>& names) {
     return keys;
 }
 
+std::string OwnerId(const std::string& modName) {
+    std::string id;
+    bool pendingSeparator = false;
+    for (const char ch : modName) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        const bool keep = c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        if (!keep) {
+            pendingSeparator = !id.empty();
+            continue;
+        }
+        if (pendingSeparator) id.push_back('_');
+        pendingSeparator = false;
+        id.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : ch);
+    }
+    return id;
+}
+
+std::vector<std::string> NamespacedKeys(const std::vector<std::string>& names, const std::vector<OwnerRun>& owners) {
+    std::vector<std::string> keys;
+    keys.reserve(names.size());
+    std::size_t run = 0, usedInRun = 0;
+    for (const std::string& name : names) {
+        while (run < owners.size() && usedInRun >= owners[run].count) {
+            ++run;
+            usedInRun = 0;
+        }
+        const std::string owner = run < owners.size() ? OwnerId(owners[run].owner) : std::string();
+        if (!owner.empty()) {
+            keys.push_back(owner + kOwnerSeparator + name);
+        } else {
+            keys.push_back(name);
+        }
+        ++usedInRun;
+    }
+    return MakeKeys(keys);
+}
+
+bool UpgradeBareKeys(std::vector<std::string>& keys,
+                     Stash& stash,
+                     const std::vector<std::string>& currentNames,
+                     const std::vector<std::string>& currentKeys) {
+    if (currentNames.size() != currentKeys.size()) return false;
+    const std::vector<std::string> bare = MakeKeys(currentNames);
+    auto upgrade = [&](const std::string& key) -> std::string {
+        if (key.find(kOwnerSeparator) != std::string::npos) return key;
+        const auto found = std::find(bare.begin(), bare.end(), key);
+        return found == bare.end() ? key : currentKeys[static_cast<std::size_t>(found - bare.begin())];
+    };
+
+    std::vector<std::string> upgraded;
+    upgraded.reserve(keys.size());
+    for (const std::string& key : keys) upgraded.push_back(upgrade(key));
+    Stash upgradedStash;
+    for (const auto& [key, bytes] : stash) {
+        if (!upgradedStash.emplace(upgrade(key), bytes).second) return false;
+    }
+    if (MakeKeys(upgraded) != upgraded) return false;
+    for (const std::string& key : upgraded) {
+        if (upgradedStash.count(key)) return false;
+    }
+    const bool changed = upgraded != keys || upgradedStash != stash;
+    keys = std::move(upgraded);
+    stash = std::move(upgradedStash);
+    return changed;
+}
+
 bool SameLayout(const std::vector<std::string>& a, const std::vector<std::string>& b) {
     return a == b;
 }

@@ -5,6 +5,17 @@ All notable changes to HookCrashers. Stable releases are listed as
 the testing channel. The workflow uses the section matching `VERSION` as the
 release notes.
 
+## 5.3.1
+
+### Changed
+
+- **Character keys carry the mod name:** each addon character in a slot is identified as `<mod>/<character id>`, with the mod name in lower snake case (`halloween_variety_pack/pumpkin`), instead of its position or bare id. Adding characters to a mod, changing their order, changing the mod load order or two mods using the same id no longer moves progress between characters. Slots from 5.3.0 are upgraded automatically.
+- **Updated character mods no longer lock a slot:** a save mod with another version is shown in orange and the slot loads normally (characters are remapped by key). Only a missing save mod locks a slot.
+
+### Fixed
+
+- **Old saves of every modpack are imported:** the per-modpack save used until 5.2.0 (`hc_<manifest>.dat`) is copied into the first free slot the first time slots run with that modpack, not only for the first modpack. The imported slot becomes the active one; each modpack is imported once.
+
 ## 5.3.0 - 2026-11-27
 
 ### Added

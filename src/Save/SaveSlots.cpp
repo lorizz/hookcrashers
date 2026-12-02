@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <detours.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -131,10 +132,28 @@ bool ValidIndex(int index) {
     return index >= 1 && index <= kMaxSlots;
 }
 
-std::vector<std::string> CurrentKeys() {
+std::vector<std::string> CurrentNames() {
     std::vector<std::string> names;
     for (const auto& addon : Characters::Registry::Instance().Addons()) names.push_back(addon.name);
-    return Layout::MakeKeys(names);
+    return names;
+}
+
+// "<mod name>/<character>" for every addon, from the mod scan's per-mod counts.
+std::vector<std::string> CurrentKeys() {
+    const std::vector<std::string> names = CurrentNames();
+    std::vector<Layout::OwnerRun> owners;
+    std::size_t fromMods = 0;
+    for (const auto& mod : Core::ModLoader::LoadedMods()) {
+        if (mod.characters <= 0) continue;
+        // Lower snake case (Layout::OwnerId); a name with no usable characters
+        // falls back to the folder name.
+        const std::string owner = Layout::OwnerId(mod.name).empty() ? mod.folder : mod.name;
+        owners.push_back({owner, static_cast<std::size_t>(mod.characters)});
+        fromMods += static_cast<std::size_t>(mod.characters);
+    }
+    // Addons registered before the scan (none today) keep bare keys.
+    if (fromMods < names.size()) owners.insert(owners.begin(), {std::string(), names.size() - fromMods});
+    return Layout::NamespacedKeys(names, owners);
 }
 
 bool CryptoTables(const std::uint32_t*& tables, const std::uint8_t*& baseKey) {
@@ -237,19 +256,50 @@ void LoadSlot(int index) {
     }
 }
 
+// hc_slots.cfg: "active=N" plus one "imported=<manifest>" line per legacy
+// save (hc_<manifest>.dat) already copied into a slot.
+struct SlotConfig {
+    bool found = false;
+    int active = 0;
+    bool hasImportList = false; // written by 5.3.1+; 5.3.0 only stored active=
+    std::vector<std::string> imported;
+};
+SlotConfig g_config;
+
 void WriteConfig() {
-    const std::string text = "active=" + std::to_string(g_active) + "\n";
+    std::string text = "active=" + std::to_string(g_active) + "\n";
+    for (const std::string& manifest : g_config.imported) text += "imported=" + manifest + "\n";
+    if (g_config.imported.empty()) text += "imported=\n"; // marks the list as present
     if (!g_storage.Write(kSlotConfigName, text)) Core::Logger::Warn("SaveSlots: cannot write %s", kSlotConfigName);
 }
 
-int ReadConfiguredSlot() {
-    std::vector<std::uint8_t> text;
-    if (!g_storage.Read(kSlotConfigName, text)) return 0;
-    const std::string value(text.begin(), text.end());
-    const std::size_t at = value.find("active=");
-    if (at == std::string::npos) return 0;
-    const int index = std::atoi(value.c_str() + at + 7);
-    return ValidIndex(index) ? index : 0;
+SlotConfig ReadConfig() {
+    SlotConfig config;
+    std::vector<std::uint8_t> bytes;
+    if (!g_storage.Read(kSlotConfigName, bytes)) return config;
+    config.found = true;
+    std::string line;
+    const std::string text(bytes.begin(), bytes.end());
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        std::size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        line = text.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("active=", 0) == 0) {
+            const int index = std::atoi(line.c_str() + 7);
+            config.active = ValidIndex(index) ? index : 0;
+        } else if (line.rfind("imported=", 0) == 0) {
+            config.hasImportList = true;
+            if (line.size() > 9) config.imported.push_back(line.substr(9));
+        }
+        start = end + 1;
+    }
+    return config;
+}
+
+bool WasImported(const std::string& manifest) {
+    return std::find(g_config.imported.begin(), g_config.imported.end(), manifest) != g_config.imported.end();
 }
 
 bool CopyStorageFile(const std::string& from, const std::string& to) {
@@ -257,33 +307,61 @@ bool CopyStorageFile(const std::string& from, const std::string& to) {
     return g_storage.Read(from, bytes) && g_storage.Write(to, bytes);
 }
 
-// First launch with slots: the save HookCrashers used until 5.2.0
-// (hc_<first manifest>.dat) becomes slot 1, untouched.
-void ImportLegacySave() {
-    if (g_legacyManifest.empty()) return;
+int FirstFreeSlot() {
+    for (int index = 1; index <= kMaxSlots; ++index) {
+        if (!g_slots[index].used && !g_storage.Exists(SaveFileName(index))) return index;
+    }
+    return 0;
+}
+
+// The save HookCrashers used until 5.2.0 for this modpack (hc_<manifest>.dat)
+// is copied, untouched, into the first free slot the first time slots run with
+// that manifest. Each manifest is imported once (hc_slots.cfg "imported=").
+// Returns the slot it went to, or 0.
+int ImportLegacySave() {
+    if (g_legacyManifest.empty() || WasImported(g_legacyManifest)) return 0;
     const std::string legacy = SaveFileRedirect::LegacyManifestSaveName(g_legacyManifest);
     std::vector<std::uint8_t> raw;
-    if (!g_storage.Read(legacy, raw)) return;
-    if (!g_storage.Write(SaveFileName(1), raw)) {
-        Core::Logger::Error("SaveSlots: could not copy %s to slot 1", legacy.c_str());
-        return;
+    if (!g_storage.Read(legacy, raw)) return 0;
+
+    // 5.3.0 imported the first manifest into slot 1 without recording it.
+    if (g_config.found && !g_config.hasImportList) {
+        for (int index = 1; index <= kMaxSlots; ++index) {
+            if (g_slots[index].used && g_slots[index].meta.name == g_legacyManifest) {
+                g_config.imported.push_back(g_legacyManifest);
+                Core::Logger::Info("SaveSlots: %s was already imported into slot %d", legacy.c_str(), index);
+                return 0;
+            }
+        }
     }
-    CopyStorageFile(legacy + ".bak", BackupFileName(1));
-    SlotState& slot = g_slots[1];
+
+    const int index = FirstFreeSlot();
+    if (!index) {
+        Core::Logger::Warn("SaveSlots: no free slot to import %s", legacy.c_str());
+        return 0;
+    }
+    if (!g_storage.Write(SaveFileName(index), raw)) {
+        Core::Logger::Error("SaveSlots: could not copy %s to slot %d", legacy.c_str(), index);
+        return 0;
+    }
+    CopyStorageFile(legacy + ".bak", BackupFileName(index));
+    SlotState& slot = g_slots[index];
     slot.used = true;
     slot.meta = {};
     slot.meta.name = g_legacyManifest;
     slot.meta.created = Now();
     slot.meta.characters = InferredKeys(raw.size());
     slot.meta.layoutKnown = false;
-    SaveMeta(1);
-    Core::Logger::Info("SaveSlots: imported %s (%u bytes) into slot 1; the original file is kept",
-                       legacy.c_str(), static_cast<unsigned>(raw.size()));
+    SaveMeta(index);
+    g_config.imported.push_back(g_legacyManifest);
+    Core::Logger::Info("SaveSlots: imported %s (%u bytes) into slot %d; the original file is kept",
+                       legacy.c_str(), static_cast<unsigned>(raw.size()), index);
 
     const std::string legacyPbp = SaveFileRedirect::LegacyManifestPbpName(g_legacyManifest);
     if (!g_storage.Exists(kPbpName) && CopyStorageFile(legacyPbp, kPbpName)) {
         Core::Logger::Info("SaveSlots: copied %s to %s", legacyPbp.c_str(), kPbpName);
     }
+    return index;
 }
 
 bool Initialize() {
@@ -294,16 +372,11 @@ bool Initialize() {
                             SaveFileRedirect::SaveFileName().c_str());
         return false;
     }
-    bool anySlot = false;
-    for (int index = 1; index <= kMaxSlots; ++index) {
-        LoadSlot(index);
-        anySlot = anySlot || g_slots[index].used || g_slots[index].hasMeta;
-    }
-    const int configured = ReadConfiguredSlot();
-    if (!anySlot && configured == 0) {
-        ImportLegacySave();
-    }
-    g_active = configured ? configured : 1;
+    for (int index = 1; index <= kMaxSlots; ++index) LoadSlot(index);
+    g_config = ReadConfig();
+    const int imported = ImportLegacySave();
+    // A modpack's old save just imported is what the player expects to continue.
+    g_active = imported ? imported : g_config.active ? g_config.active : 1;
     if (g_slots[g_active].used && IsBlocked(CompareMods(g_slots[g_active].meta.mods, CurrentMods()))) {
         // Never load (or remap) a slot whose character mods are gone or changed:
         // fall back to another playable slot, or an empty one, and leave it untouched.
@@ -360,8 +433,11 @@ bool Prepare(int index, std::vector<std::uint8_t>* expected, std::string& error)
                            index, static_cast<unsigned>(previous.size()), Layout::AddonCountForSize(plain.size()));
         previous = InferredKeys(plain.size());
     }
+    // 5.3.0 metadata: bare character names -> "<mod>/<character>".
+    const bool upgraded = Layout::UpgradeBareKeys(previous, slot.meta.stash, CurrentNames(), current);
+    if (upgraded) Core::Logger::Info("SaveSlots: slot %d character keys now carry their mod name", index);
     if (previous == current) {
-        if (!slot.meta.layoutKnown) {
+        if (!slot.meta.layoutKnown || upgraded) {
             slot.meta.characters = current;
             slot.meta.layoutKnown = true;
             SaveMeta(index);

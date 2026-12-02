@@ -214,10 +214,47 @@ int main() {
         using Slots::CompareMods;
         const Slots::ModEntry chars {"Chars", "1", true};
         Check(IsBlocked(CompareMods({chars}, {})), "missing character mod blocks");
-        Check(IsBlocked(CompareMods({chars}, {{"Chars", "2", true}})), "changed character mod blocks");
+        Check(!IsBlocked(CompareMods({chars}, {{"Chars", "2", true}})), "updated character mod does not block (remapped by key)");
         Check(!IsBlocked(CompareMods({chars}, {chars})), "same character mod is fine");
         Check(!IsBlocked(CompareMods({}, {chars})), "adding a character mod is fine");
         Check(!IsBlocked(CompareMods({{"Lua", "1", false}}, {})), "missing plain mod is only informative");
+    }
+
+    {
+        using Layout::OwnerRun;
+        const std::vector<std::string> names {"knight", "troll", "knight", "solo"};
+        const auto keys = Layout::NamespacedKeys(names, {{"Pack A", 2}, {"Pack B", 1}});
+        Check(Layout::OwnerId("Halloween Variety Pack") == "halloween_variety_pack" &&
+              Layout::OwnerId("  My--Mod v2! ") == "my_mod_v2" && Layout::OwnerId("A/B\tC") == "a_b_c" &&
+              Layout::OwnerId("Caf\xC3\xA9 Pack") == "caf\xC3\xA9_pack" && Layout::OwnerId("!!!").empty(),
+              "mod names become lower snake case");
+        Check((keys == std::vector<std::string> {"pack_a/knight", "pack_a/troll", "pack_b/knight", "solo"}),
+              "keys carry the owning mod; uncovered addons stay bare");
+        Check((Layout::NamespacedKeys({"x", "y"}, {{"", 1}, {"M", 1}}) == std::vector<std::string> {"x", "m/y"}),
+              "leading run without owner");
+        Check((Layout::NamespacedKeys({"x", "x"}, {{"M", 2}}) == std::vector<std::string> {"m/x", "m/x#2"}),
+              "same name twice in one mod");
+
+        // 5.3.0 meta: bare keys in old order, plus a stashed character.
+        std::vector<std::string> old {"knight", "troll", "knight#2"};
+        Layout::Stash stash;
+        stash["gone"] = {};
+        const bool changed = Layout::UpgradeBareKeys(old, stash, names, keys);
+        Check(changed && (old == std::vector<std::string> {"pack_a/knight", "pack_a/troll", "pack_b/knight"}),
+              "bare keys upgraded by position among equal names");
+        Check(stash.size() == 1 && stash.count("gone"), "unknown stash keys kept");
+        Check(!Layout::UpgradeBareKeys(old, stash, names, keys), "upgrade is idempotent");
+
+        // After the upgrade, reordering the packs keeps each knight's data.
+        Bytes save = MakeSave(3);
+        for (int i = 0; i < 3; ++i) save[Layout::kFirstAddonOffset + i * Layout::kCharacterSize] = static_cast<std::uint8_t>(0xA0 + i);
+        Crypto::StoreChecksum(save);
+        const auto swapped = Layout::NamespacedKeys({"knight", "knight", "troll"}, {{"Pack B", 1}, {"Pack A", 2}});
+        Bytes out;
+        Layout::RemapReport report;
+        std::string error;
+        Check(Layout::Remap(save, old, swapped, stash, nullptr, out, report, error), "remap after load-order change");
+        Check(At(out, 32) == 0xA2 && At(out, 33) == 0xA0 && At(out, 34) == 0xA1, "each mod's knight keeps its progress");
     }
 
     // --- optional: real executable + real vanilla save ---

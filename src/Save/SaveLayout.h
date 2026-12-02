@@ -47,6 +47,35 @@ int AddonCountForSize(std::size_t size);
 // to repeated names so each slot has its own key.
 std::vector<std::string> MakeKeys(const std::vector<std::string>& names);
 
+// Separator between the owning mod and the character name in a key.
+constexpr char kOwnerSeparator = '/';
+
+// Mod name as used in keys: lower snake case ("Halloween Variety Pack" ->
+// "halloween_variety_pack"). ASCII letters are lowercased, runs of other ASCII
+// characters become one '_', bytes >= 0x80 (UTF-8) are kept.
+std::string OwnerId(const std::string& modName);
+
+// Run of consecutive addons registered by one mod (registration order).
+struct OwnerRun {
+    std::string owner;
+    std::size_t count = 0;
+};
+
+// Keys of the form "<OwnerId(mod)>/<character>" so two mods may register the same
+// name and a mod's characters keep their keys whatever the load order is.
+// Addons not covered by `owners` (registered outside the mod scan) keep the
+// bare name.
+std::vector<std::string> NamespacedKeys(const std::vector<std::string>& names, const std::vector<OwnerRun>& owners);
+
+// Saves written by 5.3.0 used bare keys (MakeKeys of the names). Maps every
+// bare key that matches one of the current characters to that character's
+// namespaced key; other keys are returned unchanged. Stash keys likewise.
+// Returns true if anything changed.
+bool UpgradeBareKeys(std::vector<std::string>& keys,
+                     Stash& stash,
+                     const std::vector<std::string>& currentNames,
+                     const std::vector<std::string>& currentKeys);
+
 struct RemapReport {
     std::size_t kept = 0;       // addon characters found in the old layout
     std::size_t restored = 0;   // taken back from the stash
