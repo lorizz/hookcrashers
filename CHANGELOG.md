@@ -5,7 +5,7 @@ All notable changes to HookCrashers. Stable releases are listed as
 the testing channel. The workflow uses the section matching `VERSION` as the
 release notes.
 
-## 5.3.1
+## 5.3.1 - 2026-12-02
 
 ### Changed
 
