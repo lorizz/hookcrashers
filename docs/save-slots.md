@@ -25,11 +25,16 @@ The last dword of the plaintext is the checksum of native `0x130EE0`.
 | Offset | Size | Content |
 |---|---|---|
 | `0x000` | `0x40` | global data (options, unlocked animals/items/arenas) |
-| `0x040` | 32 × `0x30` | base characters |
-| `0x640` | N × `0x30` | HookCrashers addon characters, in registration order |
-| … | 10 × `0x30` | workshop characters |
+| `0x040` | 32 × R | base characters |
+| `0x040 + 32R` | N × R | HookCrashers addon characters, in registration order |
+| … | 10 × R | workshop characters |
 | … | `0x2C` | keybinds |
 | end − 4 | 4 | checksum |
+
+R is the record size: `0x30` in vanilla, plus the size of every
+[character field](character-fields.md) registered by mods (appended after the
+vanilla bytes of each record). The metadata stores the field list (`field=`)
+and every record is converted when it changes.
 
 ## Character remapping
 

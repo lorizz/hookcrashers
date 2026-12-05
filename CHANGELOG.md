@@ -5,6 +5,18 @@ All notable changes to HookCrashers. Stable releases are listed as
 the testing channel. The workflow uses the section matching `VERSION` as the
 release notes.
 
+## 5.4.0 - 2026-12-05
+
+### Added
+
+- **Character fields:** mods can add fields of any size to the character record of the save with `RegisterCharacterField(name, size, after, default)` (Lua) or `HookCrashers::RegisterCharacterField` (C++). The record grows from `0x30` bytes by the size of every field; the data stays inside the save, in each character's record, and the game code that addresses records is patched in memory to use the new size.
+- **Fields by name in ActionScript:** `ReadStorage(port, "agility")` and `WriteStorage(port, "critical", value)` read and write a field of the port's current character by name (optional record index as last argument). Lua and C++ get `ReadCharacterField`, `WriteCharacterField`, `GetCharacterRecord` and `GetCharacterRecordSize`.
+- **Save slots keep the record format:** the slot metadata lists the fields; when mods add, remove or resize fields every record (stashed characters included) is converted, keeping the values of the fields that still exist.
+
+### Fixed
+
+- The DLC unlock mirror wrote the workshop characters at a fixed offset, which fell into the addon character records when addon characters were installed.
+
 ## 5.3.1 - 2026-12-02
 
 ### Changed

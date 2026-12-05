@@ -4,6 +4,7 @@
 #include "SaveFileRedirect.h"
 #include "SaveLayout.h"
 #include "../Characters/CharacterExpansion.h"
+#include "../Characters/CharacterFields.h"
 #include "../Characters/CharacterRegistry.h"
 #include "../Core/Logger.h"
 #include "../Core/Memory.h"
@@ -208,10 +209,19 @@ bool WritePlain(const std::string& name, std::vector<std::uint8_t> plain) {
     return Encrypt(plain) && g_storage.Write(name, plain);
 }
 
+// Mod fields of every character record, as registered this session.
+Layout::RecordFormat CurrentFormat() {
+    Layout::RecordFormat format;
+    for (const auto& field : Characters::FieldRegistry::Instance().ModFields()) {
+        format.extras.push_back({field.name, field.size, field.defaultValue});
+    }
+    return format;
+}
+
 // Character list of a save written before slots existed: assume the current
 // mods in their current order, truncated or extended to the file's size.
-std::vector<std::string> InferredKeys(std::size_t fileSize) {
-    const int count = Layout::AddonCountForSize(fileSize);
+std::vector<std::string> InferredKeys(std::size_t fileSize, std::size_t stride = Layout::kCharacterSize) {
+    const int count = Layout::AddonCountForSize(fileSize, stride);
     std::vector<std::string> keys = CurrentKeys();
     if (count < 0) return keys;
     keys.resize(static_cast<std::size_t>(count));
@@ -411,11 +421,13 @@ bool Initialize() {
 bool Prepare(int index, std::vector<std::uint8_t>* expected, std::string& error) {
     SlotState& slot = g_slots[index];
     const std::vector<std::string> current = CurrentKeys();
+    const Layout::RecordFormat currentFormat = CurrentFormat();
     if (expected) expected->clear();
     if (!g_storage.Exists(SaveFileName(index))) {
         slot.used = false;
-        if (!slot.hasMeta || slot.meta.characters != current || !slot.meta.layoutKnown) {
+        if (!slot.hasMeta || slot.meta.characters != current || !slot.meta.layoutKnown || slot.meta.format != currentFormat) {
             slot.meta.characters = current;
+            slot.meta.format = currentFormat;
             slot.meta.layoutKnown = true;
             if (slot.meta.name.empty()) slot.meta.name = DefaultName(index);
         }
@@ -427,18 +439,27 @@ bool Prepare(int index, std::vector<std::uint8_t>* expected, std::string& error)
     if (!ReadPlain(SaveFileName(index), plain, error)) {
         return false;
     }
+    // Saves without metadata (imported, 5.2.0 and older) have vanilla 0x30-byte records.
+    Layout::RecordFormat previousFormat = slot.meta.layoutKnown ? slot.meta.format : Layout::RecordFormat {};
     std::vector<std::string> previous = slot.meta.layoutKnown ? slot.meta.characters : InferredKeys(plain.size());
-    if (Layout::SizeFor(previous.size()) != plain.size()) {
-        Core::Logger::Warn("SaveSlots: slot %d metadata lists %u characters but the file holds %d; using the file size",
-                           index, static_cast<unsigned>(previous.size()), Layout::AddonCountForSize(plain.size()));
-        previous = InferredKeys(plain.size());
+    if (Layout::SizeFor(previous.size(), previousFormat.Stride()) != plain.size()) {
+        Core::Logger::Warn("SaveSlots: slot %d metadata lists %u characters (record 0x%X) but the file has 0x%X bytes; using the file size",
+                           index, static_cast<unsigned>(previous.size()), static_cast<unsigned>(previousFormat.Stride()),
+                           static_cast<unsigned>(plain.size()));
+        if (Layout::AddonCountForSize(plain.size(), previousFormat.Stride()) < 0) previousFormat = {};
+        previous = InferredKeys(plain.size(), previousFormat.Stride());
+        if (Layout::SizeFor(previous.size(), previousFormat.Stride()) != plain.size()) {
+            error = "the slot file does not match any known character layout";
+            return false;
+        }
     }
     // 5.3.0 metadata: bare character names -> "<mod>/<character>".
     const bool upgraded = Layout::UpgradeBareKeys(previous, slot.meta.stash, CurrentNames(), current);
     if (upgraded) Core::Logger::Info("SaveSlots: slot %d character keys now carry their mod name", index);
-    if (previous == current) {
+    if (previous == current && previousFormat == currentFormat) {
         if (!slot.meta.layoutKnown || upgraded) {
             slot.meta.characters = current;
+            slot.meta.format = currentFormat;
             slot.meta.layoutKnown = true;
             SaveMeta(index);
         }
@@ -448,7 +469,7 @@ bool Prepare(int index, std::vector<std::uint8_t>* expected, std::string& error)
 
     std::vector<std::uint8_t> remapped;
     Layout::RemapReport report;
-    const bool ok = Layout::Remap(plain, previous, current, slot.meta.stash,
+    const bool ok = Layout::Remap(plain, previous, previousFormat, current, currentFormat, slot.meta.stash,
         [](std::size_t addon, std::uint8_t* character) {
             Characters::InitializeAddonCharacter(character, static_cast<int>(addon));
         },
@@ -462,10 +483,11 @@ bool Prepare(int index, std::vector<std::uint8_t>* expected, std::string& error)
         return false;
     }
     slot.meta.characters = current;
+    slot.meta.format = currentFormat;
     slot.meta.layoutKnown = true;
     SaveMeta(index);
-    Core::Logger::Info("SaveSlots: slot %d remapped to %u addon characters (kept=%u restored=%u new=%u stashed=%u)",
-                       index, static_cast<unsigned>(current.size()), static_cast<unsigned>(report.kept),
+    Core::Logger::Info("SaveSlots: slot %d remapped to %u addon characters, record 0x%X (kept=%u restored=%u new=%u stashed=%u)",
+                       index, static_cast<unsigned>(current.size()), static_cast<unsigned>(currentFormat.Stride()), static_cast<unsigned>(report.kept),
                        static_cast<unsigned>(report.restored), static_cast<unsigned>(report.created),
                        static_cast<unsigned>(report.stashed));
     if (expected) *expected = std::move(remapped);
@@ -489,7 +511,8 @@ void RefreshActiveMeta(bool force) {
     const std::int64_t now = Now();
     const std::vector<ModEntry> mods = CurrentMods();
     const bool changed = !slot.hasMeta || !slot.used || slot.meta.mods != mods ||
-                         slot.meta.hcVersion != Core::Version::kVersion || slot.meta.characters != CurrentKeys();
+                         slot.meta.hcVersion != Core::Version::kVersion || slot.meta.characters != CurrentKeys() ||
+                         slot.meta.format != CurrentFormat();
     if (!force && !changed && now - g_lastMetaWrite < 60) return;
     if (slot.meta.name.empty()) slot.meta.name = DefaultName(g_active);
     if (!slot.meta.created) slot.meta.created = now;
@@ -497,6 +520,7 @@ void RefreshActiveMeta(bool force) {
     slot.meta.mods = mods;
     slot.meta.hcVersion = Core::Version::kVersion;
     slot.meta.characters = CurrentKeys();
+    slot.meta.format = CurrentFormat();
     slot.meta.layoutKnown = true;
     slot.used = true;
     if (SaveMeta(g_active)) g_lastMetaWrite = now;
@@ -572,7 +596,7 @@ bool IsReady() {
 
 std::vector<ModEntry> CurrentMods() {
     std::vector<ModEntry> mods;
-    for (const auto& mod : Core::ModLoader::LoadedMods()) mods.push_back({mod.name, mod.version, mod.characters > 0});
+    for (const auto& mod : Core::ModLoader::LoadedMods()) mods.push_back({mod.name, mod.version, mod.characters > 0 || mod.fields > 0});
     return mods;
 }
 
@@ -623,7 +647,7 @@ bool Activate(int index, std::string& error) {
 
     std::size_t bufferSize = 0;
     std::uint8_t* buffer = GameSaveBuffer(bufferSize);
-    const std::size_t expectedSize = Layout::SizeFor(CurrentKeys().size());
+    const std::size_t expectedSize = Layout::SizeFor(CurrentKeys().size(), CurrentFormat().Stride());
     if (!buffer || bufferSize != expectedSize) {
         error = "the game save buffer was not found";
         Core::Logger::Error("SaveSlots: save buffer %p size=0x%X expected=0x%X", buffer,
@@ -691,7 +715,8 @@ bool ImportVanilla(int index, std::string& error) {
     std::vector<std::uint8_t> migrated;
     Layout::RemapReport report;
     const std::vector<std::string> current = CurrentKeys();
-    if (!Layout::Remap(plain, {}, current, stash,
+    const Layout::RecordFormat currentFormat = CurrentFormat();
+    if (!Layout::Remap(plain, {}, Layout::RecordFormat {}, current, currentFormat, stash,
             [](std::size_t addon, std::uint8_t* character) {
                 Characters::InitializeAddonCharacter(character, static_cast<int>(addon));
             },
@@ -708,6 +733,7 @@ bool ImportVanilla(int index, std::string& error) {
     slot.meta.name = "Vanilla";
     slot.meta.created = Now();
     slot.meta.characters = current;
+    slot.meta.format = currentFormat;
     slot.meta.layoutKnown = true;
     SaveMeta(index);
     Core::Logger::Info("SaveSlots: imported cc_save.dat into slot %d (+%u addon characters); cc_save.dat untouched",

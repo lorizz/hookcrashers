@@ -98,7 +98,7 @@ std::vector<std::uint8_t> BuildInitSaveSystemBytecode() {
 
     constexpr const char* objectName = "save_data_info";
     EmitSetMemberInt(out, objectName, "char_offset", static_cast<int>(NativeDB::kGlobalDataSize));
-    EmitSetMemberInt(out, objectName, "char_size", static_cast<int>(NativeDB::kCharacterDataSize));
+    EmitSetMemberInt(out, objectName, "char_size", registry.RecordSize());
     EmitSetMemberInt(out, objectName, "num_items", 128);
     EmitSetMemberInt(out, objectName, "num_animals", 32);
     EmitSetMemberInt(out, objectName, "num_levels", 64);

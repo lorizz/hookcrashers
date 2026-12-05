@@ -3,8 +3,8 @@
 // Character-slot layout of a decrypted Castle Crashers save, platform independent.
 //
 //   0x000  global data (0x40)
-//   0x040  32 base characters       (0x30 each)
-//   0x640  N addon characters        (HookCrashers, in registration order)
+//   0x040  32 base characters       (stride bytes each: 0x30 + mod fields)
+//   ...    N addon characters        (HookCrashers, in registration order)
 //   ...    10 workshop characters
 //   ...    keybinds (0x2C)
 //   end-4  checksum
@@ -31,17 +31,45 @@ constexpr std::size_t kVanillaSize = 0x850;
 constexpr std::size_t kTailSize = 0x2C + 4;   // keybinds + checksum
 constexpr std::size_t kFirstAddonOffset = kGlobalSize + kBaseCharacters * kCharacterSize; // 0x640
 
-using CharacterBytes = std::array<std::uint8_t, kCharacterSize>;
+// Stashed records are kept in the slot's current record format.
+using CharacterBytes = std::vector<std::uint8_t>;
 using Stash = std::map<std::string, CharacterBytes>;
+
+// A mod field of the character record (after the vanilla 0x30 bytes).
+struct FieldInfo {
+    std::string name;
+    std::size_t size = 0;
+    std::vector<std::uint8_t> defaultValue; // `size` bytes; only used for the target format
+    bool operator==(const FieldInfo& other) const { return name == other.name && size == other.size; }
+    bool operator!=(const FieldInfo& other) const { return !(*this == other); }
+};
+
+// Record layout: the vanilla 0x30 bytes followed by `extras`, in order.
+struct RecordFormat {
+    std::vector<FieldInfo> extras;
+    std::size_t Stride() const;
+    bool operator==(const RecordFormat& other) const { return extras == other.extras; }
+    bool operator!=(const RecordFormat& other) const { return !(*this == other); }
+};
+
+// Copies the vanilla bytes, then every field of `to` from the field of the same
+// name in `from` (the common bytes when the size changed); missing fields get
+// their default value.
+void ConvertRecord(const std::uint8_t* source, const RecordFormat& from, std::uint8_t* target, const RecordFormat& to);
+// Converts every stashed record from one format to the other.
+void ConvertStash(Stash& stash, const RecordFormat& from, const RecordFormat& to);
 // Fills the default data of addon `addonIndex` (0-based) of the new layout.
 using InitAddon = std::function<void(std::size_t addonIndex, std::uint8_t* character)>;
 
-constexpr std::size_t SizeFor(std::size_t addonCount) {
-    return kVanillaSize + addonCount * kCharacterSize;
+constexpr std::size_t SizeFor(std::size_t addonCount, std::size_t stride = kCharacterSize) {
+    return kGlobalSize + (kBaseCharacters + addonCount + kWorkshopCharacters) * stride + kTailSize;
+}
+constexpr std::size_t FirstAddonOffset(std::size_t stride) {
+    return kGlobalSize + kBaseCharacters * stride;
 }
 
 // Addon count implied by a save size, or -1 if the size is not a valid layout.
-int AddonCountForSize(std::size_t size);
+int AddonCountForSize(std::size_t size, std::size_t stride = kCharacterSize);
 
 // Stable keys for an addon list: the character name, with "#2", "#3"... appended
 // to repeated names so each slot has its own key.
@@ -83,8 +111,21 @@ struct RemapReport {
     std::size_t stashed = 0;    // old characters no longer installed
 };
 
-// `plain` must be a decrypted save with plain.size() == SizeFor(oldKeys.size()).
+// `plain` must be a decrypted save with plain.size() == SizeFor(oldKeys.size(), oldFormat.Stride()).
+// Every record (base, addon, workshop, stash) is converted to `newFormat`.
 // On success `out` holds the remapped save with a fresh checksum.
+bool Remap(const std::vector<std::uint8_t>& plain,
+           const std::vector<std::string>& oldKeys,
+           const RecordFormat& oldFormat,
+           const std::vector<std::string>& newKeys,
+           const RecordFormat& newFormat,
+           Stash& stash,
+           const InitAddon& initAddon,
+           std::vector<std::uint8_t>& out,
+           RemapReport& report,
+           std::string& error);
+
+// Same, with vanilla 0x30-byte records on both sides.
 bool Remap(const std::vector<std::uint8_t>& plain,
            const std::vector<std::string>& oldKeys,
            const std::vector<std::string>& newKeys,

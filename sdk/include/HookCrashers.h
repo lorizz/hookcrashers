@@ -167,6 +167,16 @@ HOOKCRASHERS_API bool __stdcall HookCrashers_RegisterCharacter(
     std::uint8_t startingPet,
     bool initiallyUnlocked,
     bool freshOnly);
+// Character record fields (see docs/character-fields.md). Register while the
+// mod loads (ModInit); read/write on the live save of a local player port 0..3.
+HOOKCRASHERS_API bool __stdcall HookCrashers_RegisterCharacterField(
+    const char* name, std::uint32_t size, const char* after, std::uint32_t defaultValue);
+HOOKCRASHERS_API bool __stdcall HookCrashers_ReadCharacterField(
+    int port, int record, const char* name, std::uint64_t* value);
+HOOKCRASHERS_API bool __stdcall HookCrashers_WriteCharacterField(
+    int port, int record, const char* name, std::uint64_t value);
+HOOKCRASHERS_API int __stdcall HookCrashers_GetCharacterRecord(int port);
+HOOKCRASHERS_API std::uint32_t __stdcall HookCrashers_GetCharacterRecordSize();
 HOOKCRASHERS_API bool __stdcall HookCrashers_CreatePrompt(
     const char* message,
     HookCrashers::PromptCallback onConfirm,
@@ -240,6 +250,31 @@ inline bool RegisterCharacter(const char* name,
         static_cast<std::uint8_t>(startingPet),
         initiallyUnlocked,
         freshOnly);
+}
+
+// Adds `size` bytes to every character record of the save. `after` is a
+// vanilla or mod field name (logical order only; "" = after the vanilla fields).
+inline bool RegisterCharacterField(const char* name, std::uint32_t size = 1, const char* after = "",
+                                   std::uint32_t defaultValue = 0) {
+    return HookCrashers_RegisterCharacterField(name, size, after, defaultValue);
+}
+
+// `record`: save record index (character id - 1 for base and addon characters);
+// GetCharacterRecord(port) is the character the port last accessed.
+inline bool ReadCharacterField(int port, int record, const char* name, std::uint64_t& value) {
+    return HookCrashers_ReadCharacterField(port, record, name, &value);
+}
+
+inline bool WriteCharacterField(int port, int record, const char* name, std::uint64_t value) {
+    return HookCrashers_WriteCharacterField(port, record, name, value);
+}
+
+inline int GetCharacterRecord(int port) {
+    return HookCrashers_GetCharacterRecord(port);
+}
+
+inline std::uint32_t GetCharacterRecordSize() {
+    return HookCrashers_GetCharacterRecordSize();
 }
 
 inline bool CreatePrompt(const char* message,

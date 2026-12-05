@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <sstream>
 
 namespace HookCrashers::Save::Slots {
@@ -35,7 +36,8 @@ int HexDigit(char ch) {
 }
 
 bool FromHex(const std::string& hex, Layout::CharacterBytes& bytes) {
-    if (hex.size() != bytes.size() * 2) return false;
+    if (hex.size() % 2 != 0) return false;
+    bytes.assign(hex.size() / 2, 0);
     for (std::size_t i = 0; i < bytes.size(); ++i) {
         const int high = HexDigit(hex[2 * i]);
         const int low = HexDigit(hex[2 * i + 1]);
@@ -79,6 +81,9 @@ std::string Serialize(const SlotMeta& meta) {
     out << "played=" << meta.played << '\n';
     out << "hc=" << Clean(meta.hcVersion) << '\n';
     out << "layout=" << (meta.layoutKnown ? "known" : "inferred") << '\n';
+    for (const Layout::FieldInfo& field : meta.format.extras) {
+        out << "field=" << Clean(field.name) << '\t' << field.size << '\n';
+    }
     for (const std::string& character : meta.characters) {
         out << "char=" << Clean(character) << '\n';
     }
@@ -117,6 +122,18 @@ bool Parse(const std::string& text, SlotMeta& meta) {
             parsed.hcVersion = value;
         } else if (key == "layout") {
             parsed.layoutKnown = value == "known";
+        } else if (key == "field") {
+            Layout::FieldInfo field;
+            std::string size;
+            if (!SplitTab(value, field.name, size) || field.name.empty() || !ParseInt(size, number) || number <= 0 ||
+                number > 0x10000) {
+                return false;
+            }
+            field.size = static_cast<std::size_t>(number);
+            for (const Layout::FieldInfo& existing : parsed.format.extras) {
+                if (existing.name == field.name) return false;
+            }
+            parsed.format.extras.push_back(field);
         } else if (key == "char") {
             parsed.characters.push_back(value);
         } else if (key == "mod") {
@@ -130,9 +147,13 @@ bool Parse(const std::string& text, SlotMeta& meta) {
             }
         } else if (key == "stash") {
             std::string name, hex;
-            Layout::CharacterBytes bytes {};
+            Layout::CharacterBytes bytes;
             if (SplitTab(value, name, hex) && !name.empty() && FromHex(hex, bytes)) parsed.stash[name] = bytes;
         }
+    }
+    // Stashed records are stored in the slot's record format.
+    for (auto it = parsed.stash.begin(); it != parsed.stash.end();) {
+        it = it->second.size() == parsed.format.Stride() ? std::next(it) : parsed.stash.erase(it);
     }
     if (!sawHeader || Layout::MakeKeys(parsed.characters) != parsed.characters) return false;
     meta = std::move(parsed);

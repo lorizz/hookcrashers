@@ -1,6 +1,7 @@
 #include "ModLoader.h"
 
 #include "Logger.h"
+#include "../Characters/CharacterFields.h"
 #include "../Characters/CharacterRegistry.h"
 #include "../NativeDB/LuaApi.h"
 #include "../Localization/LocalizationSystem.h"
@@ -40,6 +41,7 @@ struct NativeModule {
 std::vector<NativeModule> g_nativeModules;
 std::string g_currentNativeModDirectory;
 std::vector<LoadedMod> g_LoadedMods;
+std::string g_currentModName;
 
 std::string JoinPath(const std::string& a, const std::string& b) {
     if (a.empty()) {
@@ -712,6 +714,10 @@ const std::string& CurrentNativeModDirectory() {
     return g_currentNativeModDirectory;
 }
 
+const std::string& CurrentModName() {
+    return g_currentModName;
+}
+
 const std::vector<LoadedMod>& LoadedMods() {
     return g_LoadedMods;
 }
@@ -761,6 +767,8 @@ LoadResult LoadAll(const std::string& rootDirectory) {
 
     for (const std::string& modName : modNames) {
         const int addonsBefore = Characters::Registry::Instance().AddonCount();
+        const std::size_t fieldsBefore = Characters::FieldRegistry::Instance().ModFieldCount();
+        g_currentModName.clear();
 
         ++result.modsFound;
         const std::string modDirectory = JoinPath(modsDirectory, modName);
@@ -790,6 +798,7 @@ LoadResult LoadAll(const std::string& rootDirectory) {
             Logger::Warn("Mod has no manifest.yaml: %s", modDirectory.c_str());
         }
 
+        g_currentModName = displayName;
         const std::string localizationPath = JoinPath(modDirectory, "localizations.json");
         if (FileExists(localizationPath)) {
             HookCrashers::Localization::LoadFile(localizationPath, modName);
@@ -825,7 +834,9 @@ LoadResult LoadAll(const std::string& rootDirectory) {
             result.charactersRegistered += ExecuteScript(script, modDirectory, modVersion);
         }
         const int addonsAdded = (std::max)(0, Characters::Registry::Instance().AddonCount() - addonsBefore);
-        g_LoadedMods.push_back({modName, displayName, modVersion, addonsAdded});
+        const int fieldsAdded = static_cast<int>(Characters::FieldRegistry::Instance().ModFieldCount() - fieldsBefore);
+        g_LoadedMods.push_back({modName, displayName, modVersion, addonsAdded, fieldsAdded});
+        g_currentModName.clear();
     }
 
     Logger::Info("Mod scan complete: mods=%d nativeModules=%d scripts=%d characters=%d manifestName='%s'",

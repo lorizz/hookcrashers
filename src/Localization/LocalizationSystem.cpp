@@ -1,4 +1,5 @@
 #include "LocalizationSystem.h"
+#include "../Characters/CharacterStorage.h"
 
 #include "LocalizationManager.h"
 #include "../Characters/CharacterRegistry.h"
@@ -207,6 +208,9 @@ void __fastcall HookedDispatcher(void* thisPtr, void*, int swfContext, std::uint
     if (HandleExpandedCharacterUnlock(functionId, paramCount, args, result)) {
         return;
     }
+    if (Characters::Storage::HandleNative(functionId, paramCount, reinterpret_cast<void**>(args), result)) {
+        return;
+    }
 
     if ((functionId & 0xFFFFu) != kGetLocalizationNativeId) {
         g_originalDispatcher(thisPtr, swfContext, functionId, paramCount, args, result, callbackPtr);
@@ -299,5 +303,10 @@ void Remove() {
 void Reset() { LocalizationManager::Instance().Reset(); }
 bool LoadFile(const std::string& path, const std::string& sourceName) { return LocalizationManager::Instance().LoadFile(path, sourceName); }
 bool Resolve(const std::string& logicalId, std::string& value) { return LocalizationManager::Instance().Resolve(logicalId, value); }
+
+const std::string* SwfString(std::uint16_t id) {
+    const auto found = g_strings.find(id);
+    return found == g_strings.end() ? nullptr : &found->second;
+}
 
 } // namespace HookCrashers::Localization

@@ -42,6 +42,7 @@ struct SlotMeta {
     std::int64_t played = 0;             // last write by the game, unix seconds
     std::string hcVersion;
     bool layoutKnown = false;            // false: character list inferred from the file size
+    Layout::RecordFormat format;         // mod fields of every record ("field="); none = vanilla 0x30
     std::vector<std::string> characters; // addon keys in save order
     std::vector<ModEntry> mods;
     Layout::Stash stash;

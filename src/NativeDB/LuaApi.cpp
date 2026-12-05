@@ -3,6 +3,9 @@
 #include "Natives.h"
 #include "../Characters/CharacterRegistry.h"
 #include "../Characters/CharacterExpansion.h"
+#include "../Characters/CharacterFields.h"
+#include "../Characters/CharacterStorage.h"
+#include "../Core/ModLoader.h"
 #include "../Core/Logger.h"
 #include "../Localization/LocalizationSystem.h"
 #include "../UI/MenuApi.h"
@@ -217,6 +220,57 @@ int Lua_RegisterCharacter(lua_State* L) {
     character.initiallyUnlocked = lua_toboolean(L, 4) != 0;
     character.freshOnly = lua_toboolean(L, 5) != 0;
     lua_pushboolean(L, HookCrashers::Characters::Registry::Instance().RegisterCharacter(character));
+    return 1;
+}
+
+int Lua_RegisterCharacterField(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    const auto size = static_cast<std::size_t>(luaL_optinteger(L, 2, 1));
+    const char* after = luaL_optstring(L, 3, "");
+    const auto defaultValue = static_cast<std::uint64_t>(luaL_optinteger(L, 4, 0));
+    std::string error;
+    const bool ok = HookCrashers::Characters::FieldRegistry::Instance().Register(
+        name, size, after, defaultValue, HookCrashers::Core::ModLoader::CurrentModName(), error);
+    if (!ok) HookCrashers::Core::Logger::Error("RegisterCharacterField: %s", error.c_str());
+    lua_pushboolean(L, ok);
+    if (!ok) {
+        lua_pushstring(L, error.c_str());
+        return 2;
+    }
+    return 1;
+}
+
+// ReadCharacterField(port, record, name) -> integer | nil
+int Lua_ReadCharacterField(lua_State* L) {
+    std::uint64_t value = 0;
+    if (!HookCrashers::Characters::Storage::ReadField(static_cast<int>(luaL_checkinteger(L, 1)),
+                                                      static_cast<int>(luaL_checkinteger(L, 2)),
+                                                      luaL_checkstring(L, 3), value)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushinteger(L, static_cast<lua_Integer>(value));
+    return 1;
+}
+
+// WriteCharacterField(port, record, name, value) -> boolean
+int Lua_WriteCharacterField(lua_State* L) {
+    lua_pushboolean(L, HookCrashers::Characters::Storage::WriteField(
+                           static_cast<int>(luaL_checkinteger(L, 1)), static_cast<int>(luaL_checkinteger(L, 2)),
+                           luaL_checkstring(L, 3), static_cast<std::uint64_t>(luaL_checkinteger(L, 4))));
+    return 1;
+}
+
+// GetCharacterRecord(port) -> record index | nil
+int Lua_GetCharacterRecord(lua_State* L) {
+    const int record = HookCrashers::Characters::Storage::CurrentRecord(static_cast<int>(luaL_checkinteger(L, 1)));
+    if (record < 0) lua_pushnil(L);
+    else lua_pushinteger(L, record);
+    return 1;
+}
+
+int Lua_GetCharacterRecordSize(lua_State* L) {
+    lua_pushinteger(L, static_cast<lua_Integer>(HookCrashers::Characters::FieldRegistry::Instance().Stride()));
     return 1;
 }
 
@@ -609,6 +663,16 @@ void RegisterHookCrashersModule(lua_State* L) {
 
     lua_pushcfunction(L, Lua_RegisterCharacter);
     lua_setfield(L, -2, "RegisterCharacter");
+    lua_pushcfunction(L, Lua_RegisterCharacterField);
+    lua_setfield(L, -2, "RegisterCharacterField");
+    lua_pushcfunction(L, Lua_ReadCharacterField);
+    lua_setfield(L, -2, "ReadCharacterField");
+    lua_pushcfunction(L, Lua_WriteCharacterField);
+    lua_setfield(L, -2, "WriteCharacterField");
+    lua_pushcfunction(L, Lua_GetCharacterRecord);
+    lua_setfield(L, -2, "GetCharacterRecord");
+    lua_pushcfunction(L, Lua_GetCharacterRecordSize);
+    lua_setfield(L, -2, "GetCharacterRecordSize");
     lua_pushcfunction(L, Lua_CreatePrompt);
     lua_setfield(L, -2, "CreatePrompt");
     lua_pushcfunction(L, Lua_SetVersionText);
@@ -664,6 +728,11 @@ bool Register(lua_State* L) {
     SetFunction(L, "CallNative", Lua_CallNative);
     SetFunction(L, "RegisterCharacter", Lua_RegisterCharacter);
     SetFunction(L, "InstallCharacterExpansion", Lua_InstallCharacterExpansion);
+    SetFunction(L, "RegisterCharacterField", Lua_RegisterCharacterField);
+    SetFunction(L, "ReadCharacterField", Lua_ReadCharacterField);
+    SetFunction(L, "WriteCharacterField", Lua_WriteCharacterField);
+    SetFunction(L, "GetCharacterRecord", Lua_GetCharacterRecord);
+    SetFunction(L, "GetCharacterRecordSize", Lua_GetCharacterRecordSize);
     SetFunction(L, "CreatePrompt", Lua_CreatePrompt);
     SetFunction(L, "SetVersionText", Lua_SetVersionText);
     RegisterHookCrashersModule(L);

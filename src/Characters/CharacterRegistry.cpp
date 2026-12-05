@@ -1,4 +1,5 @@
 #include "CharacterRegistry.h"
+#include "CharacterFields.h"
 
 #include "../Core/Logger.h"
 #include "../NativeDB/Classes.h"
@@ -119,16 +120,20 @@ int Registry::PastLastNetworkId() const {
     return NetworkTotalCount() + 1;
 }
 
-int Registry::SaveSize() const {
-    return static_cast<int>(NativeDB::kSaveFileSize) + static_cast<int>(NativeDB::kCharacterDataSize) * AddonCount();
-}
-
-int Registry::SavePayloadSize() const {
-    return static_cast<int>(NativeDB::kSavePayloadSize) + static_cast<int>(NativeDB::kCharacterDataSize) * AddonCount();
+int Registry::RecordSize() const {
+    return static_cast<int>(FieldRegistry::Instance().Stride());
 }
 
 int Registry::KeybindsOffset() const {
-    return static_cast<int>(NativeDB::kKeybindsOffset) + static_cast<int>(NativeDB::kCharacterDataSize) * AddonCount();
+    return static_cast<int>(NativeDB::kGlobalDataSize) + SaveCharacterSlotCount() * RecordSize();
+}
+
+int Registry::SavePayloadSize() const {
+    return KeybindsOffset() + static_cast<int>(NativeDB::kKeybindsSize);
+}
+
+int Registry::SaveSize() const {
+    return SavePayloadSize() + 4; // checksum
 }
 
 } // namespace HookCrashers::Characters

@@ -184,7 +184,7 @@ int main() {
         meta.layoutKnown = true;
         meta.characters = {"Knight", "Knight#2"};
         meta.mods = {{"Test Mod", "1.0.0", true}, {"Other", "2.1", false}};
-        Layout::CharacterBytes bytes {};
+        Layout::CharacterBytes bytes(Layout::kCharacterSize);
         bytes[0] = 0x80; bytes[47] = 0xFF;
         meta.stash["Gone"] = bytes;
         Slots::SlotMeta back;
@@ -259,6 +259,72 @@ int main() {
 
     // --- optional: real executable + real vanilla save ---
     const char* exePath = std::getenv("HC_TEST_EXE");
+    {
+        // Record formats: mod fields appended to every record.
+        Layout::RecordFormat vanilla;
+        Layout::RecordFormat crit;
+        crit.extras.push_back({"critical", 1, {1}});
+        Check(vanilla.Stride() == 0x30 && crit.Stride() == 0x31, "format strides");
+        Check(Layout::SizeFor(2, 0x31) == 0x40 + 44 * 0x31 + Layout::kTailSize, "size with a larger record");
+        Check(Layout::AddonCountForSize(Layout::SizeFor(5, 0x31), 0x31) == 5, "addon count from size and stride");
+
+        // Vanilla -> critical: every record gets the default, vanilla bytes stay.
+        const Bytes save = MakeSave(2); // A=32 B=33
+        Layout::Stash stash;
+        Layout::RemapReport report;
+        Bytes out;
+        std::string error;
+        Check(Layout::Remap(save, {"A", "B"}, vanilla, {"A", "B"}, crit, stash, nullptr, out, report, error),
+              "vanilla -> critical remap");
+        Check(out.size() == Layout::SizeFor(2, 0x31) && Crypto::HasValidChecksum(out), "new size, valid checksum");
+        bool records = true;
+        for (std::size_t c = 0; c < 44; ++c) {
+            const std::size_t at = Layout::kGlobalSize + c * 0x31;
+            records = records && out[at] == c && out[at + 0x2F] == c && out[at + 0x30] == 1;
+        }
+        Check(records, "base, addon and workshop records converted with the default");
+        Check(out[out.size() - Layout::kTailSize] == 0xEE && out[0] == 0xA0, "globals and keybinds kept");
+
+        // Change the field value, remove B, then grow the field to 2 bytes.
+        out[Layout::kGlobalSize + 33 * 0x31 + 0x30] = 9; // B
+        Crypto::StoreChecksum(out);
+        Bytes removed;
+        Check(Layout::Remap(out, {"A", "B"}, crit, {"A"}, crit, stash, nullptr, removed, report, error), "remove B");
+        Check(stash.size() == 1 && stash["B"].size() == 0x31 && stash["B"][0x30] == 9, "stash keeps the mod field");
+        Layout::RecordFormat wide;
+        wide.extras.push_back({"critical", 2, {1, 0}});
+        wide.extras.push_back({"extra", 4, {7, 0, 0, 0}});
+        Bytes back;
+        Check(Layout::Remap(removed, {"A"}, crit, {"A", "B"}, wide, stash, nullptr, back, report, error),
+              "B returns into a wider format");
+        const std::size_t b = Layout::kGlobalSize + 33 * wide.Stride();
+        Check(back[b] == 33 && back[b + 0x30] == 9 && back[b + 0x31] == 0 && back[b + 0x32] == 7,
+              "stashed record converted: value kept, new field default");
+        Check(stash.empty() && report.restored == 1, "stash emptied");
+
+        // Back to vanilla: extras dropped.
+        Bytes plainAgain;
+        Check(Layout::Remap(back, {"A", "B"}, wide, {"A", "B"}, vanilla, stash, nullptr, plainAgain, report, error),
+              "wide -> vanilla");
+        Check(plainAgain.size() == Layout::SizeFor(2) && At(plainAgain, 33) == 33, "vanilla size and data");
+        Check(!Layout::Remap(save, {"A", "B"}, crit, {"A", "B"}, crit, stash, nullptr, out, report, error),
+              "size/format mismatch rejected");
+
+        // Meta keeps the format and stash entries of the right size.
+        Slots::SlotMeta meta;
+        meta.index = 1;
+        meta.layoutKnown = true;
+        meta.format = wide;
+        meta.stash["ok"] = Layout::CharacterBytes(wide.Stride(), 5);
+        meta.stash["short"] = Layout::CharacterBytes(0x30, 5);
+        Slots::SlotMeta parsed;
+        Check(Slots::Parse(Slots::Serialize(meta), parsed), "meta with fields parses");
+        Check(parsed.format == wide && parsed.format.Stride() == 0x36, "format round trip");
+        Check(parsed.stash.size() == 1 && parsed.stash["ok"] == meta.stash["ok"], "wrong-size stash entries dropped");
+        Check(!Slots::Parse("hcslot=1\nfield=a\t1\nfield=a\t2\n", parsed), "duplicate field rejected");
+        Check(!Slots::Parse("hcslot=1\nfield=a\t0\n", parsed), "field size 0 rejected");
+    }
+
     const char* savePath = std::getenv("HC_TEST_SAVE");
     const char* steamIdText = std::getenv("HC_TEST_STEAMID");
     if (exePath && savePath && steamIdText) {

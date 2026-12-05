@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "Characters/CharacterExpansion.h"
+#include "Characters/CharacterFields.h"
 #include "Characters/CharacterRegistry.h"
 #include "Characters/CurrentCharacterData.h"
 #include "Core/Config.h"
@@ -187,7 +188,8 @@ DWORD WINAPI BootstrapThread(void* parameter) {
         return 1;
     }
 
-    if (HookCrashers::Characters::Registry::Instance().AddonCount() > 0) {
+    if (HookCrashers::Characters::Registry::Instance().AddonCount() > 0 ||
+        !HookCrashers::Characters::FieldRegistry::Instance().IsVanilla()) {
         const bool installed = HookCrashers::Characters::CharacterExpansion::Install();
         HookCrashers::Core::Logger::Info("Character expansion auto-install result=%d", installed ? 1 : 0);
         if (!installed) {
@@ -198,7 +200,8 @@ DWORD WINAPI BootstrapThread(void* parameter) {
             return 1;
         }
     } else {
-        HookCrashers::Core::Logger::Warn("No addon characters registered; character expansion was not installed");
+        HookCrashers::Characters::FieldRegistry::Instance().Freeze();
+        HookCrashers::Core::Logger::Warn("No addon characters or character fields registered; character expansion was not installed");
     }
 
     if (HookCrashers::Save::Slots::IsInstalled() && !HookCrashers::UI::SaveSlotMenu::Install()) {

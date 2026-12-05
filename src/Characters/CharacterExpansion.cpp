@@ -1,6 +1,8 @@
 #include "CharacterExpansion.h"
 
+#include "CharacterFields.h"
 #include "CharacterRegistry.h"
+#include "CharacterStridePatch.h"
 #include "../Core/Logger.h"
 #include "../Core/Memory.h"
 #include "../Lobby/LobbyPortraitExpansion.h"
@@ -173,15 +175,17 @@ void InitializeExpandedDefaultCharacterData(void* saveBuffer) {
 
     auto* bytes = reinterpret_cast<std::uint8_t*>(saveBuffer);
     const Registry& registry = Registry::Instance();
-    Core::Logger::Info("Initializing expanded default character data: saveSlots=%d addonCount=%d",
+    const FieldRegistry& fields = FieldRegistry::Instance();
+    Core::Logger::Info("Initializing expanded default character data: saveSlots=%d addonCount=%d record=0x%X",
                        registry.SaveCharacterSlotCount(),
-                       registry.AddonCount());
+                       registry.AddonCount(),
+                       registry.RecordSize());
     for (int slot = 0; slot < registry.SaveCharacterSlotCount(); ++slot) {
-        auto* character = reinterpret_cast<NativeDB::CC_CharacterData*>(
-            bytes + NativeDB::kGlobalDataSize + NativeDB::kCharacterDataSize * slot);
-        if (slot >= static_cast<int>(NativeDB::kVanillaBaseCharacterCount)) {
-            InitializeCharacterData(*character, static_cast<std::uint32_t>(slot));
+        std::uint8_t* record = bytes + NativeDB::kGlobalDataSize + static_cast<std::size_t>(registry.RecordSize()) * slot;
+        if (slot >= static_cast<int>(NativeDB::kVanillaBaseCharacterCount) && registry.AddonCount() > 0) {
+            InitializeCharacterData(*reinterpret_cast<NativeDB::CC_CharacterData*>(record), static_cast<std::uint32_t>(slot));
         }
+        fields.FillModDefaults(record); // mod character fields of every character
     }
 }
 
@@ -243,7 +247,7 @@ void RepairExpandedCharacterStatBaselines(void* saveManager) {
     for (int addon = 0; addon < registry.AddonCount(); ++addon) {
         const int slot = registry.FirstAddonIndex() + addon;
         auto* character = reinterpret_cast<NativeDB::CC_CharacterData*>(
-            saveBuffer + NativeDB::kGlobalDataSize + NativeDB::kCharacterDataSize * slot);
+            saveBuffer + NativeDB::kGlobalDataSize + static_cast<std::size_t>(registry.RecordSize()) * slot);
         const auto& addonConfig = registry.Addons()[addon];
 
         const bool isUnlocked =
@@ -313,15 +317,15 @@ std::uintptr_t __fastcall DetouredSanitizeCharacterSaveSlots(void* saveManager) 
 bool PatchSaveAndRosterConstants() {
     const Registry& registry = Registry::Instance();
     const int addonCount = registry.AddonCount();
-    if (addonCount <= 0) {
-        Core::Logger::Info("No addons registered; skipping save/roster constant patches");
+    const bool customRecord = !FieldRegistry::Instance().IsVanilla();
+    if (addonCount <= 0 && !customRecord) {
+        Core::Logger::Info("No addons or character fields registered; skipping save/roster constant patches");
         return true;
     }
 
     const int saveSize = registry.SaveSize();
     const int savePayloadSize = registry.SavePayloadSize();
     const int keybindsOffset = registry.KeybindsOffset();
-    const int addonBytes = static_cast<int>(NativeDB::kCharacterDataSize) * addonCount;
     const int networkBase = registry.NetworkBaseCount();
     const int pastLastNetworkId = registry.PastLastNetworkId();
     const int saveSlotCount = registry.SaveCharacterSlotCount();
@@ -336,8 +340,9 @@ bool PatchSaveAndRosterConstants() {
     const int statsTotalCount = statsFreshCount;
     const int workshopNameBase = 953 - firstWorkshopId;
 
-    Core::Logger::Info("Patching character expansion constants: addons=%d saveSize=0x%X payload=0x%X keybinds=0x%X networkBase=%d totalNetwork=%d firstWorkshopId=%d workshopSlotTable=0x%X workshopSkinEntry=0x%X",
+    Core::Logger::Info("Patching character expansion constants: addons=%d record=0x%X saveSize=0x%X payload=0x%X keybinds=0x%X networkBase=%d totalNetwork=%d firstWorkshopId=%d workshopSlotTable=0x%X workshopSkinEntry=0x%X",
                        addonCount,
+                       registry.RecordSize(),
                        saveSize,
                        savePayloadSize,
                        keybindsOffset,
@@ -374,11 +379,12 @@ bool PatchSaveAndRosterConstants() {
     patch(0x13d777, 4, 0x820, keybindsOffset);
     patch(0x13e205, 4, 0x820, keybindsOffset);
     patch(0x13e20e, 4, 0x820, keybindsOffset);
-    patch(0x12ee66, 4, 0x832, 0x832 + addonBytes);
-    patch(0x12ee6f, 4, 0x832, 0x832 + addonBytes);
-    // Match v4's level-offset iterator boundary exactly: one byte past the
-    // relocated keybind start.
-    patch(0x12ee34, 4, 0x821, 0x821 + addonBytes);
+    patch(0x12ee66, 4, 0x832, keybindsOffset + 0x12);
+    patch(0x12ee6f, 4, 0x832, keybindsOffset + 0x12);
+    // Level-offset iterator boundary: one byte past the relocated keybind start.
+    // With a custom record size the loop step and this bound move to a code cave
+    // (CharacterStridePatch), so the instruction is left alone here.
+    if (!customRecord) patch(0x12ee34, 4, 0x821, keybindsOffset + 1);
     patch(0x12f26e, 1, 0x2a, saveSlotCount);
 
     // Lobby character table and classic/fresh/workshop boundaries.
@@ -462,7 +468,12 @@ bool PatchSaveAndRosterConstants() {
     patch(0x88090, 1, 0x49, pastLastNetworkId);
 
 
-    const bool ok = ApplyVerified(set);
+    bool ok = ApplyVerified(set);
+    StridePatch::Layout stride;
+    stride.stride = static_cast<std::uint32_t>(registry.RecordSize());
+    stride.sanitizeEnd = static_cast<std::uint32_t>(keybindsOffset + 1);
+    stride.firstWorkshopIndex = static_cast<std::uint32_t>(registry.FreshBaseCount());
+    ok = ok && StridePatch::Apply(stride);
     Core::Logger::Info("PatchSaveAndRosterConstants result=%d", ok ? 1 : 0);
     return ok;
 }
@@ -519,7 +530,10 @@ bool InstallSanitizeSaveHook() {
 } // namespace
 
 bool CharacterExpansion::Install() {
-    Core::Logger::Info("CharacterExpansion::Install begin addonCount=%d", Registry::Instance().AddonCount());
+    // The record size is baked into the game code from here on.
+    FieldRegistry::Instance().Freeze();
+    Core::Logger::Info("CharacterExpansion::Install begin addonCount=%d record=0x%X", Registry::Instance().AddonCount(),
+                       Registry::Instance().RecordSize());
     bool ok = PatchSaveAndRosterConstants();
     Core::Logger::Info("Installing LobbyPortraitExpansion");
     ok = Lobby::LobbyPortraitExpansion::Install() && ok;

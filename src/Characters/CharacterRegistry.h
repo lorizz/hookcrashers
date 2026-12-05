@@ -48,6 +48,8 @@ public:
     int FirstAddonId() const;
     int FirstWorkshopId() const;
     int PastLastNetworkId() const;
+    // Bytes per character record: 0x30 plus every registered character field.
+    int RecordSize() const;
     int SaveSize() const;
     int SavePayloadSize() const;
     int KeybindsOffset() const;

@@ -148,6 +148,16 @@ Registration order matters: addon ids follow it, and it is part of the save
 layout. Changing the order after a save exists remaps addon slots, and every
 player in a multiplayer lobby needs the same mods in the same order.
 
+### Character fields
+
+```lua
+RegisterCharacterField("critical", 1, "agility", 1)
+```
+
+Adds a field (any size) to every character record of the save; read it with
+`ReadStorage(port, "critical")` from ActionScript or `ReadCharacterField` from
+Lua/C++. See [docs/character-fields.md](docs/character-fields.md).
+
 ### Save files
 
 Whenever a folder mod is installed, HookCrashers uses a separate save named after
@@ -318,6 +328,7 @@ in [`tests`](tests).
 ## Documentation
 
 - [Menu API](docs/menu-api.md), [current character data API](docs/current-character-api.md),
+  [character fields](docs/character-fields.md), [save slots](docs/save-slots.md),
   [prompts](docs/prompts.md), [enums](docs/enums.md)
 - Technical notes: [graphics quality](docs/graphics-quality-5.1.2.md),
   [online menu](docs/online-menu-5.1.1.md), lobby crash investigations

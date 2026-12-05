@@ -7,11 +7,53 @@
 
 namespace HookCrashers::Save::Layout {
 
-int AddonCountForSize(std::size_t size) {
-    if (size < kVanillaSize || (size - kVanillaSize) % kCharacterSize != 0) {
+int AddonCountForSize(std::size_t size, std::size_t stride) {
+    const std::size_t minimum = SizeFor(0, stride);
+    if (stride < kCharacterSize || size < minimum || (size - minimum) % stride != 0) {
         return -1;
     }
-    return static_cast<int>((size - kVanillaSize) / kCharacterSize);
+    return static_cast<int>((size - minimum) / stride);
+}
+
+std::size_t RecordFormat::Stride() const {
+    std::size_t stride = kCharacterSize;
+    for (const FieldInfo& field : extras) stride += field.size;
+    return stride;
+}
+
+void ConvertRecord(const std::uint8_t* source, const RecordFormat& from, std::uint8_t* target, const RecordFormat& to) {
+    std::memcpy(target, source, kCharacterSize);
+    std::size_t targetOffset = kCharacterSize;
+    for (const FieldInfo& field : to.extras) {
+        std::uint8_t* out = target + targetOffset;
+        std::memset(out, 0, field.size);
+        std::memcpy(out, field.defaultValue.data(), (std::min)(field.size, field.defaultValue.size()));
+        std::size_t sourceOffset = kCharacterSize;
+        for (const FieldInfo& old : from.extras) {
+            if (old.name == field.name) {
+                std::memcpy(out, source + sourceOffset, (std::min)(old.size, field.size));
+                if (field.size > old.size) std::memset(out + old.size, 0, field.size - old.size);
+                break;
+            }
+            sourceOffset += old.size;
+        }
+        targetOffset += field.size;
+    }
+}
+
+void ConvertStash(Stash& stash, const RecordFormat& from, const RecordFormat& to) {
+    if (from == to) return;
+    const std::size_t oldStride = from.Stride(), newStride = to.Stride();
+    for (auto it = stash.begin(); it != stash.end();) {
+        if (it->second.size() != oldStride) {
+            it = stash.erase(it); // unreadable entry
+            continue;
+        }
+        CharacterBytes converted(newStride, 0);
+        ConvertRecord(it->second.data(), from, converted.data(), to);
+        it->second.swap(converted);
+        ++it;
+    }
 }
 
 std::vector<std::string> MakeKeys(const std::vector<std::string>& names) {
@@ -103,10 +145,25 @@ bool Remap(const std::vector<std::uint8_t>& plain,
            std::vector<std::uint8_t>& out,
            RemapReport& report,
            std::string& error) {
+    return Remap(plain, oldKeys, RecordFormat {}, newKeys, RecordFormat {}, stash, initAddon, out, report, error);
+}
+
+bool Remap(const std::vector<std::uint8_t>& plain,
+           const std::vector<std::string>& oldKeys,
+           const RecordFormat& oldFormat,
+           const std::vector<std::string>& newKeys,
+           const RecordFormat& newFormat,
+           Stash& stash,
+           const InitAddon& initAddon,
+           std::vector<std::uint8_t>& out,
+           RemapReport& report,
+           std::string& error) {
     report = {};
     const std::size_t oldCount = oldKeys.size();
     const std::size_t newCount = newKeys.size();
-    if (plain.size() != SizeFor(oldCount)) {
+    const std::size_t oldStride = oldFormat.Stride();
+    const std::size_t newStride = newFormat.Stride();
+    if (plain.size() != SizeFor(oldCount, oldStride)) {
         error = "save size does not match its recorded character list";
         return false;
     }
@@ -114,28 +171,38 @@ bool Remap(const std::vector<std::uint8_t>& plain,
         error = "character keys are not unique";
         return false;
     }
+    ConvertStash(stash, oldFormat, newFormat);
 
-    std::vector<std::uint8_t> result(SizeFor(newCount), 0);
-    std::memcpy(result.data(), plain.data(), kFirstAddonOffset);
+    std::vector<std::uint8_t> result(SizeFor(newCount, newStride), 0);
+    std::memcpy(result.data(), plain.data(), kGlobalSize);
+    auto oldRecord = [&](std::size_t index) { return &plain[kGlobalSize + index * oldStride]; };
+    auto newRecord = [&](std::size_t index) { return &result[kGlobalSize + index * newStride]; };
+
+    for (std::size_t b = 0; b < kBaseCharacters; ++b) {
+        ConvertRecord(oldRecord(b), oldFormat, newRecord(b), newFormat);
+    }
 
     std::vector<bool> used(oldCount, false);
     for (std::size_t n = 0; n < newCount; ++n) {
-        std::uint8_t* target = &result[kFirstAddonOffset + n * kCharacterSize];
+        std::uint8_t* target = newRecord(kBaseCharacters + n);
         const auto found = std::find(oldKeys.begin(), oldKeys.end(), newKeys[n]);
         if (found != oldKeys.end()) {
             const std::size_t o = static_cast<std::size_t>(found - oldKeys.begin());
-            std::memcpy(target, &plain[kFirstAddonOffset + o * kCharacterSize], kCharacterSize);
+            ConvertRecord(oldRecord(kBaseCharacters + o), oldFormat, target, newFormat);
             used[o] = true;
             ++report.kept;
             continue;
         }
         const auto stashed = stash.find(newKeys[n]);
         if (stashed != stash.end()) {
-            std::memcpy(target, stashed->second.data(), kCharacterSize);
+            std::memcpy(target, stashed->second.data(), newStride);
             stash.erase(stashed);
             ++report.restored;
             continue;
         }
+        // Mod fields get their defaults; the callback fills the vanilla bytes.
+        std::vector<std::uint8_t> blank(kCharacterSize, 0);
+        ConvertRecord(blank.data(), RecordFormat {}, target, newFormat);
         if (initAddon) {
             initAddon(n, target);
         }
@@ -146,16 +213,17 @@ bool Remap(const std::vector<std::uint8_t>& plain,
         if (used[o]) {
             continue;
         }
-        CharacterBytes bytes {};
-        std::memcpy(bytes.data(), &plain[kFirstAddonOffset + o * kCharacterSize], kCharacterSize);
-        stash[oldKeys[o]] = bytes;
+        CharacterBytes bytes(newStride, 0);
+        ConvertRecord(oldRecord(kBaseCharacters + o), oldFormat, bytes.data(), newFormat);
+        stash[oldKeys[o]] = std::move(bytes);
         ++report.stashed;
     }
 
-    const std::size_t workshopBytes = kWorkshopCharacters * kCharacterSize;
-    std::memcpy(&result[kFirstAddonOffset + newCount * kCharacterSize],
-                &plain[kFirstAddonOffset + oldCount * kCharacterSize],
-                workshopBytes + kTailSize);
+    for (std::size_t w = 0; w < kWorkshopCharacters; ++w) {
+        ConvertRecord(oldRecord(kBaseCharacters + oldCount + w), oldFormat,
+                      newRecord(kBaseCharacters + newCount + w), newFormat);
+    }
+    std::memcpy(&result[result.size() - kTailSize], &plain[plain.size() - kTailSize], kTailSize);
 
     Crypto::StoreChecksum(result);
     out.swap(result);

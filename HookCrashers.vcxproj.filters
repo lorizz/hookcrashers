@@ -191,6 +191,14 @@
   <ItemGroup>
     <ClCompile Include="src\Characters\CurrentCharacterData.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="src\Characters\CurrentCharacterData.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\Characters\CharacterFields.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\Characters\CharacterFields.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\Characters\CharacterStorage.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\Characters\CharacterStorage.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\Characters\CharacterStridePatch.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\Characters\CharacterStridePatch.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\Characters\StridePatchCode.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\Characters\StridePatchCode.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="sdk\include\CurrentCharacterData.h"><Filter>Header Files</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
