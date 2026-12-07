@@ -520,6 +520,10 @@ inline std::string StatRowsFunction(const StatRows& rows) {
                           visible ? "true" : "false", delta, r);
             code += line;
         }
+        code += first == 1 ? "    Push r1, 'hc_down'\n    GetMember\n    Push '_visible', true\n    SetMember\n"
+                             "    Push r1, 'hc_up'\n    GetMember\n    Push '_visible', false\n    SetMember\n"
+                           : "    Push r1, 'hc_down'\n    GetMember\n    Push '_visible', false\n    SetMember\n"
+                             "    Push r1, 'hc_up'\n    GetMember\n    Push '_visible', true\n    SetMember\n";
         return code;
     };
     return std::string(R"(
@@ -551,7 +555,10 @@ EndFunction
 )";
 }
 
-inline const char* kScrollInit = "Push r2, 'hcfirst', 1\nSetMember\nPush r2, 1, 'f_HCStatRows'\nCallFunction\nPop";
+inline const char* kScrollInit =
+    "Push r2, 'hcfirst', 1\nSetMember\nPush r2, 1, 'f_HCStatRows'\nCallFunction\nPop\n"
+    // The red row frame.
+    "Push 3, 1, r2, 'critical'\nGetMember\nPush 'icon'\nGetMember\nPush 'gotoAndStop'\nCallMethod\nPop";
 inline const char* kScrollMove = "Push r2, 1, 'f_HCStatRows'\nCallFunction\nPop";
 
 template <class M>
@@ -562,6 +569,17 @@ bool PatchStatScreenScroll(M& m, const StatRows& rows) {
            Check(m, m.Insert("f_InitStatScreen", kHighlightMove, 1, 0, kScrollInit), "scroll init") &&
            Check(m, m.Insert("f_StatScreen", kHighlightMove, 1, 0, kScrollMove), "scroll up") &&
            Check(m, m.Insert("f_StatScreen", kHighlightMove, 2, 0, kScrollMove), "scroll down");
+}
+
+// Shapes cannot be reached from code: puts `shape` in a new one-frame sprite.
+template <class M>
+std::uint16_t WrapShape(M& m, std::uint16_t shape) {
+    const std::uint16_t sprite = m.CreateSprite(1);
+    if (!sprite) return 0;
+    HookCrashersPlacement p;
+    p.characterId = shape;
+    p.hasMatrix = 1;
+    return m.AddPlacement(sprite, 1, p) ? sprite : 0;
 }
 
 template <class M>
@@ -605,9 +623,26 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
         char name[32];
         std::snprintf(name, sizeof(name), "hc_row%d_%d", nearest + 1, items[nearest]++);
         if (!Check(m, m.SetPlacementName(screen, i, name), "row item name")) return false;
+        if (m.FrameCount(p.characterId) < 0) {
+            const std::uint16_t wrapper = WrapShape(m, p.characterId);
+            if (!Check(m, wrapper && m.SetPlacementCharacter(screen, i, wrapper), "row item sprite")) return false;
+        }
     }
 
-    const std::uint16_t iconShape = m.Import(kGraphics, "CritIcon");
+    // The row frame: frame 1 brown, 2 blue (magic); a red frame 3 for Critical.
+    HookCrashersPlacement icon;
+    if (!Check(m, m.FindPlacement(row[3].characterId, "icon", icon) >= 0 && m.FrameCount(icon.characterId) == 2, "row frame")) return false;
+    const std::uint16_t redFrame = m.Import(kGraphics, "CritFrame");
+    if (!Check(m, redFrame != 0 && m.AddFrames(icon.characterId, 1), "red frame")) return false;
+    {
+        HookCrashersPlacement f;
+        f.depth = 1;
+        f.characterId = redFrame;
+        f.hasMatrix = 1;
+        if (!Check(m, m.RemoveAtFrame(icon.characterId, 3, 1) && m.AddPlacement(icon.characterId, 3, f), "red frame 3")) return false;
+    }
+
+    const std::uint16_t iconShape = WrapShape(m, m.Import(kGraphics, "CritIcon"));
     if (!Check(m, iconShape != 0, "icon graphic")) return false;
 
     HookCrashersPlacement critical;
@@ -626,9 +661,30 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
     std::memcpy(iconPlacement.name, "hc_row5_0", sizeof("hc_row5_0"));
     const std::uint16_t iconDepth = m.AddPlacement(screen, 1, iconPlacement);
     if (!Check(m, rowDepth && iconDepth, "critical row")) return false;
+
+    // Scroll arrows (the character select's arrow, which points left):
+    // down below the last slot, up above the first; the code shows one.
+    const std::uint16_t arrow = m.Import(kGraphics, "CritArrow");
+    if (!Check(m, arrow != 0, "arrow graphic")) return false;
+    std::uint16_t arrowDepth[2] = {};
+    for (int up = 0; up < 2; ++up) {
+        HookCrashersPlacement a;
+        a.characterId = arrow;
+        a.hasMatrix = 1;
+        a.matrix.scaleX = a.matrix.scaleY = 0;
+        a.matrix.rotate0 = up ? 0.34 : -0.34;  // local left -> up / down
+        a.matrix.rotate1 = 0.57;
+        a.matrix.translateX = rowX - 150;
+        a.matrix.translateY = up ? out.slotY[0] - spacing * 0.62 : out.slotY[3] + spacing * 0.62;
+        std::memcpy(a.name, up ? "hc_up" : "hc_down", up ? sizeof("hc_up") : sizeof("hc_down"));
+        arrowDepth[up] = m.AddPlacement(screen, 1, a);
+        if (!Check(m, arrowDepth[up] != 0, "arrow")) return false;
+    }
     // Frame 2 ("blank") removes every object of the screen.
     if (m.FrameCount(screen) >= 2) {
-        if (!Check(m, m.RemoveAtFrame(screen, 2, rowDepth) && m.RemoveAtFrame(screen, 2, iconDepth), "blank frame")) return false;
+        for (std::uint16_t depth : {rowDepth, iconDepth, arrowDepth[0], arrowDepth[1]}) {
+            if (!Check(m, m.RemoveAtFrame(screen, 2, depth), "blank frame")) return false;
+        }
     }
     return true;
 }

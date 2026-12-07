@@ -244,6 +244,9 @@ HOOKCRASHERS_API bool __stdcall HookCrashers_MovieSetPlacementMatrix(HookCrasher
 // Sets or replaces the instance name of a placement (to address it from code).
 HOOKCRASHERS_API bool __stdcall HookCrashers_MovieSetPlacementName(HookCrashersMovie* movie, std::uint16_t spriteId,
     int index, const char* name);
+// Shows another character at a placement (matrix, name and the rest are kept).
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieSetPlacementCharacter(HookCrashersMovie* movie, std::uint16_t spriteId,
+    int index, std::uint16_t characterId);
 HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieAddPlacement(HookCrashersMovie* movie, std::uint16_t spriteId,
     int frame, const HookCrashersPlacement* placement);
 HOOKCRASHERS_API bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrashersMovie* movie, std::uint16_t spriteId,
@@ -414,6 +417,9 @@ public:
     }
     bool SetPlacementName(std::uint16_t sprite, int index, const char* name) const {
         return HookCrashers_MovieSetPlacementName(m_movie, sprite, index, name);
+    }
+    bool SetPlacementCharacter(std::uint16_t sprite, int index, std::uint16_t characterId) const {
+        return HookCrashers_MovieSetPlacementCharacter(m_movie, sprite, index, characterId);
     }
     std::uint16_t AddPlacement(std::uint16_t sprite, int frame, const HookCrashersPlacement& placement) const {
         return HookCrashers_MovieAddPlacement(m_movie, sprite, frame, &placement);

@@ -76,6 +76,8 @@ bool IsDefinition(std::uint16_t code);
 bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out);
 std::vector<std::uint8_t> EncodePlacement(const Placement& placement);
 bool SetPlacementMatrix(std::vector<std::uint8_t>& payload, const Matrix& matrix);
+// Shows another character at the placement (everything else is kept).
+bool SetPlacementCharacter(std::vector<std::uint8_t>& payload, std::uint16_t characterId);
 // Sets or replaces the instance name (everything else is kept).
 bool SetPlacementName(std::vector<std::uint8_t>& payload, const std::string& name);
 
@@ -125,6 +127,7 @@ public:
     bool PlacementAt(std::uint16_t spriteId, int index, Placement& out);
     bool SetPlacementMatrixAt(std::uint16_t spriteId, int index, const Matrix& matrix);
     bool SetPlacementNameAt(std::uint16_t spriteId, int index, const std::string& name);
+    bool SetPlacementCharacterAt(std::uint16_t spriteId, int index, std::uint16_t characterId);
 
     // Calls `edit` on every DoAction/DoInitAction (root and sprites) until it
     // returns true; the code is re-encoded when `edit` reports a change.

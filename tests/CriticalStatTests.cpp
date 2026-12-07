@@ -107,6 +107,7 @@ struct EditMovie {
     }
     bool SetPlacementMatrix(std::uint16_t s, int i, const HookCrashersMatrix& m) { return movie.SetPlacementMatrixAt(s, i, Convert(m)); }
     bool SetPlacementName(std::uint16_t s, int i, const char* name) { return movie.SetPlacementNameAt(s, i, name); }
+    bool SetPlacementCharacter(std::uint16_t s, int i, std::uint16_t id) { return movie.SetPlacementCharacterAt(s, i, id); }
     std::uint16_t AddPlacement(std::uint16_t s, int frame, const HookCrashersPlacement& in) {
         Edit::Placement p;
         p.depth = in.depth ? in.depth : movie.FreeDepth(s);
@@ -123,6 +124,8 @@ struct EditMovie {
     }
     bool RemoveAtFrame(std::uint16_t s, int frame, std::uint16_t depth) { return movie.AddRemoval(s, frame, depth); }
     int FrameCount(std::uint16_t s) { return movie.FrameCount(s); }
+    std::uint16_t CreateSprite(int frames) { return movie.CreateSprite(frames); }
+    bool AddFrames(std::uint16_t s, int count) { return movie.AddFrames(s, count); }
     std::uint16_t CloneSprite(std::uint16_t id) { return movie.CloneSprite(id); }
     std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count) {
         std::vector<Edit::Polygon> list;
@@ -257,6 +260,17 @@ int main() {
             Check(again.FindPlacement(screen, item, q), std::string("row item ") + item);
         }
         Check(stat.find("'f_HCStatRows'") != std::string::npos, "scroll calls");
+        for (const char* item : {"hc_row1_0", "hc_row3_0", "hc_row4_0", "hc_row5_0", "hc_up", "hc_down"}) {
+            Edit::Placement q;
+            Check(again.FindPlacement(screen, item, q) && again.FrameCount(q.characterId) >= 1,
+                  std::string(item) + " is a sprite (code can move it)");
+        }
+        {
+            Edit::Placement agility, frame;
+            Check(again.FindPlacement(screen, "agility", agility) && again.FindPlacement(agility.characterId, "icon", frame) &&
+                      again.FrameCount(frame.characterId) == 3,
+                  "row frame has the red frame 3");
+        }
         const std::string rows = Text(again, "f_HCStatRows");
         std::printf("--- f_HCStatRows\n%s", rows.c_str());
         const int iconAt = DefinitionIndex(again, static_cast<std::uint16_t>(iconId), &iconFrame);

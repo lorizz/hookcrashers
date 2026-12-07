@@ -274,6 +274,20 @@ bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out) {
     return true;
 }
 
+bool SetPlacementCharacter(std::vector<std::uint8_t>& payload, std::uint16_t characterId) {
+    if (!characterId || payload.size() < 3) return false;
+    const std::uint8_t id[2] = {static_cast<std::uint8_t>(characterId), static_cast<std::uint8_t>(characterId >> 8)};
+    if (payload[0] & 0x02) {
+        if (payload.size() < 5) return false;
+        payload[3] = id[0];
+        payload[4] = id[1];
+    } else {
+        payload.insert(payload.begin() + 3, id, id + 2);
+        payload[0] |= 0x02;
+    }
+    return true;
+}
+
 bool SetPlacementName(std::vector<std::uint8_t>& payload, const std::string& name) {
     Placement p;
     std::size_t at;
@@ -549,6 +563,11 @@ bool Movie::PlacementAt(std::uint16_t spriteId, int index, Placement& out) {
 bool Movie::SetPlacementMatrixAt(std::uint16_t spriteId, int index, const Matrix& matrix) {
     Tag* tag = NthPlacement(Timeline(spriteId), index);
     return tag && SetPlacementMatrix(tag->payload, matrix);
+}
+
+bool Movie::SetPlacementCharacterAt(std::uint16_t spriteId, int index, std::uint16_t characterId) {
+    Tag* tag = NthPlacement(Timeline(spriteId), index);
+    return tag && SetPlacementCharacter(tag->payload, characterId);
 }
 
 bool Movie::SetPlacementNameAt(std::uint16_t spriteId, int index, const std::string& name) {
