@@ -295,6 +295,42 @@ int main() {
             Check(DefinitionIndex(again, g.characterId) < rowAt, "marker defined before the row");
         }
         Check(markers == 24, "24 markers in the critical row (" + std::to_string(markers) + ")");
+        {
+            // Red points: their own point sprite with a red border child; the AS drives it for stat 5 too.
+            Edit::Placement crit, agility, magicRow, critPoint, point, border, critBorder;
+            Check(again.FindPlacement(screen, "critical", crit) && again.FindPlacement(screen, "agility", agility) &&
+                      again.FindPlacement(crit.characterId, "s25", critPoint) &&
+                      again.FindPlacement(agility.characterId, "s25", point) &&
+                      again.FindPlacement(point.characterId, "magic", border) &&
+                      again.FindPlacement(critPoint.characterId, "magic", critBorder),
+                  "point borders");
+            Check(critPoint.characterId != point.characterId && critBorder.characterId != border.characterId &&
+                      again.FrameCount(critBorder.characterId) == again.FrameCount(border.characterId),
+                  "critical points have their own red border");
+            Check(DefinitionIndex(again, critPoint.characterId) < rowAt, "red point defined before the row");
+            // Without the "N: " line numbers.
+            auto plain = [](const std::string& text) {
+                std::string out;
+                for (std::size_t at = 0; at < text.size();) {
+                    std::size_t end = text.find('\n', at);
+                    if (end == std::string::npos) end = text.size();
+                    const std::size_t colon = text.find(": ", at);
+                    const std::size_t from = colon < end ? colon + 2 : at;
+                    out += text.substr(from, end - from) + "\n";
+                    at = end + 1;
+                }
+                return out;
+            };
+            const std::string init = plain(Text(again, "f_InitStatScreen"));
+            const std::string screenCode = plain(stat);
+            std::size_t ors = 0;
+            for (std::size_t at = 0; (at = init.find("Push r12, 5\nEquals2\nOr", at)) != std::string::npos; ++at) ++ors;
+            Check(ors == 2, "init drives the critical borders (" + std::to_string(ors) + ")");
+            Check(init.find("Push r12, 2\nEquals2\nNot") == std::string::npos, "no magic-only border left in init");
+            std::size_t posOrs = 0;
+            for (std::size_t at = 0; (at = screenCode.find("Push 5\nEquals2\nOr", at)) != std::string::npos; ++at) ++posOrs;
+            Check(posOrs == 2, "blink drives the critical borders");
+        }
         for (const char* n : names) {
             Check(again.FindPlacement(screen, n, p), n);
             std::printf("row %-9s y=%7.2f x=%7.2f scale=%.2f id=%u depth=%u\n", n, p.matrix.translateY, p.matrix.translateX,

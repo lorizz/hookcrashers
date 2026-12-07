@@ -364,6 +364,11 @@ SetMember
 done:
 )";
 
+inline const char* kBorderInit = "Push r12, 2\nEquals2\nNot\nIf";
+inline const char* kBorderInitOr = "Equals2\nPush r12, 5\nEquals2\nOr";
+inline const char* kBorderPos = "Push r2, 'pos'\nGetMember\nPush 2\nEquals2\nNot\nIf";
+inline const char* kBorderPosOr = "Equals2\nPush r2, 'pos'\nGetMember\nPush 5\nEquals2\nOr";
+
 template <class M>
 bool PatchStatScreenCode(M& m) {
     return Check(m, m.Append("f_InitStatScreen", kMapHelpers), "map helpers") &&
@@ -375,7 +380,12 @@ bool PatchStatScreenCode(M& m) {
            Check(m, m.Replace("f_StatScreen", kWrapDown, 0, 2, 1, "Push 5"), "wrap down") &&
            // Both highlight moves (up, down); the second index shifts after the first insert.
            Check(m, m.Insert("f_StatScreen", kHighlightMove, 1, 0, kCriticalTexts), "texts up") &&
-           Check(m, m.Insert("f_StatScreen", kHighlightMove, 2, 0, kCriticalTexts), "texts down");
+           Check(m, m.Insert("f_StatScreen", kHighlightMove, 2, 0, kCriticalTexts), "texts down") &&
+           // The points' border child: magic (2) and now critical (5).
+           Check(m, m.Replace("f_InitStatScreen", kBorderInit, 1, 1, 1, kBorderInitOr), "border old") &&
+           Check(m, m.Replace("f_InitStatScreen", kBorderInit, 1, 1, 1, kBorderInitOr), "border blank") &&
+           Check(m, m.Replace("f_StatScreen", kBorderPos, 1, 3, 1, kBorderPosOr), "border blink") &&
+           Check(m, m.Replace("f_StatScreen", kBorderPos, 1, 3, 1, kBorderPosOr), "border unblink");
 }
 
 // Graphics: mods/CriticalStat/graphics/critical_stat.swf (editable in JPEXS or Animate).
@@ -642,6 +652,35 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
         if (!Check(m, m.RemoveAtFrame(icon.characterId, 3, 1) && m.AddPlacement(icon.characterId, 3, f), "red frame 3")) return false;
     }
 
+    // The points of the critical row: a copy of the point sprite whose border
+    // child ('magic', the blue border of the magic row) shows red shapes.
+    {
+        HookCrashersPlacement point, border;
+        if (!Check(m, m.FindPlacement(critRow, "s1", point) >= 0 && m.FindPlacement(point.characterId, "magic", border) >= 0,
+                   "point border")) return false;
+        const std::uint16_t redBorder = m.CloneSprite(border.characterId);
+        const std::uint16_t redPoint = m.CloneSprite(point.characterId);
+        const std::uint16_t shapes[2] = {m.Import(kGraphics, "CritSegBlank"), m.Import(kGraphics, "CritSegOld")};
+        if (!Check(m, redBorder && redPoint && shapes[0] && shapes[1], "red point")) return false;
+        int replaced = 0;
+        for (int i = 0, n = m.PlacementCount(redBorder); i < n; ++i) {
+            HookCrashersPlacement p;
+            if (!m.GetPlacement(redBorder, i, p) || !p.characterId) continue;
+            if (!Check(m, replaced < 2 && m.SetPlacementCharacter(redBorder, i, shapes[replaced++]), "red border shape")) return false;
+        }
+        const int borderIndex = m.FindPlacement(redPoint, "magic", border);
+        if (!Check(m, replaced == 2 && borderIndex >= 0 && m.SetPlacementCharacter(redPoint, borderIndex, redBorder), "red border"))
+            return false;
+        int points = 0;
+        for (int i = 0, n = m.PlacementCount(critRow); i < n; ++i) {
+            HookCrashersPlacement p;
+            if (!m.GetPlacement(critRow, i, p) || p.characterId != point.characterId) continue;
+            if (!Check(m, m.SetPlacementCharacter(critRow, i, redPoint), "red point placement")) return false;
+            ++points;
+        }
+        if (!Check(m, points == 25, "red points")) return false;
+    }
+
     const std::uint16_t iconShape = WrapShape(m, m.Import(kGraphics, "CritIcon"));
     if (!Check(m, iconShape != 0, "icon graphic")) return false;
 
@@ -666,6 +705,13 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
     // down below the last slot, up above the first; the code shows one.
     const std::uint16_t arrow = m.Import(kGraphics, "CritArrow");
     if (!Check(m, arrow != 0, "arrow graphic")) return false;
+    // Centered on the row: from the left edge of its frame ('icon', about 70
+    // units each side at its scale 1) to the right edge of the last point.
+    HookCrashersPlacement last;
+    if (!Check(m, m.FindPlacement(critRow, "s25", last) >= 0 && last.hasMatrix, "last point")) return false;
+    const double rowLeft = icon.matrix.translateX - 70 * icon.matrix.scaleX;
+    const double rowRight = last.matrix.translateX + 8 * last.matrix.scaleX;
+    const double arrowX = rowX + (rowLeft + rowRight) / 2 * row[3].matrix.scaleX;
     std::uint16_t arrowDepth[2] = {};
     for (int up = 0; up < 2; ++up) {
         HookCrashersPlacement a;
@@ -674,8 +720,8 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
         a.matrix.scaleX = a.matrix.scaleY = 0;
         a.matrix.rotate0 = up ? 0.34 : -0.34;  // local left -> up / down
         a.matrix.rotate1 = 0.57;
-        a.matrix.translateX = rowX - 150;
-        a.matrix.translateY = up ? out.slotY[0] - spacing * 0.62 : out.slotY[3] + spacing * 0.62;
+        a.matrix.translateX = arrowX;
+        a.matrix.translateY = up ? out.slotY[0] - spacing * 0.52 : out.slotY[3] + spacing * 0.52;
         std::memcpy(a.name, up ? "hc_up" : "hc_down", up ? sizeof("hc_up") : sizeof("hc_down"));
         arrowDepth[up] = m.AddPlacement(screen, 1, a);
         if (!Check(m, arrowDepth[up] != 0, "arrow")) return false;

@@ -4,6 +4,9 @@
 //              icon of the weapons with magic type 5)
 //   CritFrame  the stat row frame (map_new, shape 704: the blue one of the
 //              magic row) with the blue made red
+//   CritSegBlank, CritSegOld
+//              the borders of the magic row's points (map_new, shapes 696
+//              and 697, blue) made red
 //   CritArrow  the bobbing arrow of the character select (lobby, sprite 234;
 //              it points left: rotate it)
 // The file can be edited in JPEXS or Animate afterwards (keep the linkage
@@ -61,6 +64,23 @@ bool Import(Movie& target, const char* path, std::uint16_t id, const char* name,
     return true;
 }
 
+// Turns the single blue fill (00 00 99) of a shape red.
+bool MakeRed(Movie& movie, std::uint16_t id, const char* name) {
+    Tag* shape = movie.FindDefinition(id);
+    const std::vector<std::uint8_t> blue = {0x00, 0x00, 0x00, 0x99};
+    int found = 0;
+    for (std::size_t i = 0; shape && i + blue.size() <= shape->payload.size(); ++i) {
+        if (std::equal(blue.begin(), blue.end(), shape->payload.begin() + static_cast<std::ptrdiff_t>(i))) {
+            shape->payload[i + 1] = 0xCC;
+            shape->payload[i + 2] = 0x10;
+            shape->payload[i + 3] = 0x10;
+            ++found;
+        }
+    }
+    if (found != 1) std::fprintf(stderr, "%s: expected one blue fill, found %d\n", name, found);
+    return found == 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -75,25 +95,14 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
-    std::uint16_t icon = 0, frame = 0, arrow = 0;
+    std::uint16_t icon = 0, frame = 0, segBlank = 0, segOld = 0, arrow = 0;
     if (!Import(movie, argv[1], 201, "CritIcon", icon) || !Import(movie, argv[2], 704, "CritFrame", frame) ||
+        !Import(movie, argv[2], 696, "CritSegBlank", segBlank) || !Import(movie, argv[2], 697, "CritSegOld", segOld) ||
         !Import(movie, argv[3], 234, "CritArrow", arrow)) {
         return 1;
     }
-    // CritFrame: fill styles olive (99 99 66) and blue (00 00 99) -> red.
-    Tag* shape = movie.FindDefinition(frame);
-    const std::vector<std::uint8_t> blue = {0x00, 0x00, 0x00, 0x99};
-    int found = 0;
-    for (std::size_t i = 0; shape && i + blue.size() <= shape->payload.size(); ++i) {
-        if (std::equal(blue.begin(), blue.end(), shape->payload.begin() + static_cast<std::ptrdiff_t>(i))) {
-            shape->payload[i + 1] = 0xCC;
-            shape->payload[i + 2] = 0x10;
-            shape->payload[i + 3] = 0x10;
-            ++found;
-        }
-    }
-    if (found != 1) {
-        std::fprintf(stderr, "frame shape: expected one blue fill, found %d\n", found);
+    if (!MakeRed(movie, frame, "CritFrame") || !MakeRed(movie, segBlank, "CritSegBlank") ||
+        !MakeRed(movie, segOld, "CritSegOld")) {
         return 1;
     }
     const std::vector<std::uint8_t> swf = movie.Serialize();
@@ -103,6 +112,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "cannot write %s\n", argv[4]);
         return 1;
     }
-    std::printf("wrote %s (%zu bytes): CritIcon=%u CritFrame=%u CritArrow=%u\n", argv[4], swf.size(), icon, frame, arrow);
+    std::printf("wrote %s (%zu bytes): CritIcon=%u CritFrame=%u CritSegBlank=%u CritSegOld=%u CritArrow=%u\n", argv[4],
+                swf.size(), icon, frame, segBlank, segOld, arrow);
     return 0;
 }

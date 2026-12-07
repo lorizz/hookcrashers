@@ -14,7 +14,8 @@ Critical, moving up from Magic shows Strength again.
 
 `graphics/critical_stat.swf` holds the artwork, taken from the game:
 `CritIcon` (the weapons' critical skull), `CritFrame` (the row frame of the
-magic row, made red: shown as frame 3 of the row frame) and `CritArrow` (the
+magic row, made red: shown as frame 3 of the row frame), `CritSegBlank` and
+`CritSegOld` (the blue borders of the magic row's points, made red) and `CritArrow` (the
 character select arrow, used to show that the rows scroll). Open it in JPEXS
 or Animate to redraw them; keep the linkage names and save it uncompressed.
 `tools/MakeGraphics.cpp` recreates the original file from dumps of the pause,
