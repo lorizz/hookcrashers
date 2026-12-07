@@ -29,8 +29,9 @@ bool __stdcall PatchMap(HookCrashersMovie* movie, void*) {
 } // namespace
 
 HOOKCRASHERS_MOD_EXPORT bool __stdcall HookCrashersModInit() {
-    // 0..25 points, saved in every character record after agility.
-    if (!HookCrashers::RegisterCharacterField("critical", 1, "agility", 0)) {
+    // 1..25 points (starts at 1 like the other stats), saved in every
+    // character record after agility.
+    if (!HookCrashers::RegisterCharacterField("critical", 1, "agility", 1)) {
         HookCrashers::LogError("Critical Stat: could not add the 'critical' character field");
         return false;
     }

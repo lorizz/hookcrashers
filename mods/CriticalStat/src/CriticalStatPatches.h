@@ -6,12 +6,14 @@
 // game's real movies.
 //
 // Rules (the values live in f_HCCrit / f_HCStatPoints below):
-//   - fifth stat "critical", 0..25 points, saved in the character record
-//     (character field "critical", 1 byte, after "agility");
+//   - fifth stat "critical", 1..25 points like the other four (it starts at
+//     1), saved in the character record (character field "critical", 1 byte,
+//     after "agility"; 0 from older builds loads as 1);
 //   - crit chance = 1.6% per point (25 points = 40%), melee hits of players;
 //   - crit damage = x2, +12.5% every 3 points = x3 at 24;
 //   - the vanilla weapon crit (1/weapon_critical, x4) is removed;
-//   - skill points: +2 per level up to 24, then +1 up to 99: 125 = 5 x 25.
+//   - skill points: 5 at level 1 (one per stat), +2 per level up to 23, then
+//     +1 up to 99: 125 = 5 x 25.
 #include "HookCrashersMovieTypes.h"
 
 #include <algorithm>
@@ -69,12 +71,12 @@ DefineFunction2 f_HCStatPoints(p@r1) regs=3 flags=0x2A
     GetMember
     StoreRegister r2
     Pop
-    Push r2, 24
+    Push r2, 23
     Greater
     If late
     Push r2, 2
     Multiply
-    Push 2
+    Push 3
     Add2
     Return
 late:
@@ -90,6 +92,19 @@ late:
     Return
 ok:
     Push r2
+    Return
+EndFunction
+
+// f_HCAtLeast1(v): v when it is at least 1, else 1 (stats start at 1).
+DefineFunction2 f_HCAtLeast1(v@r1) regs=2 flags=0x2A
+    Push r1, 1
+    Less2
+    Not
+    If at_least_1
+    Push 1
+    Return
+at_least_1:
+    Push r1
     Return
 EndFunction
 
@@ -185,6 +200,8 @@ SetMember
 inline const char* kLoadCritical = R"(
 Push r2, 'critical', 'critical', r4, 2, 'ReadStorage'
 CallFunction
+Push 1, 'f_HCAtLeast1'
+CallFunction
 SetMember
 )";
 inline const char* kPointsStart = R"(
@@ -224,7 +241,7 @@ CallFunction
 Pop
 )";
 
-// f_Exp: +2 points per level up to 24 (was 20), +1 up to 99 (was 78).
+// f_Exp: +2 points per level up to 23 (was 20), +1 up to 99 (was 78).
 inline const char* kExpLevel20 = R"(
 Push r2, 'level'
 GetMember
@@ -258,7 +275,7 @@ bool PatchMain(M& m) {
            Check(m, m.Insert("f_LoadCharacterData", kLoadAgility, 0, 3, kLoadCritical), "load") &&
            Check(m, m.ReplaceBetween("f_LoadCharacterData", kPointsStart, 0, kPointsEnd, kPoints), "points") &&
            Check(m, m.Insert("f_FlushSaveData", kSaveAgility, 0, 5, kSaveCritical), "save") &&
-           Check(m, m.Replace("f_Exp", kExpLevel20, 0, 2, 1, "Push 24"), "f_Exp level 24") &&
+           Check(m, m.Replace("f_Exp", kExpLevel20, 0, 2, 1, "Push 23"), "f_Exp level 23") &&
            Check(m, m.Replace("f_Exp", kExpLevel79, 0, 2, 1, "Push 100"), "f_Exp level 99") &&
            // The kid copies the stats from the HUD player and back.
            Check(m, m.Insert("f_SpawnPlayer", "Push r2, 'agility', r3, 'agility'\nGetMember\nSetMember", 0, 3,
@@ -266,18 +283,19 @@ bool PatchMain(M& m) {
            Check(m, m.Insert("f_SavePlayerInfoToHudForLevelChange", "Push r1, 'agility', r2, 'agility'\nGetMember\nSetMember",
                              0, 3, "Push r1, 'critical', r2, 'critical'\nGetMember\nSetMember"), "level change copy") &&
            Check(m, m.Insert("f_ResetPlayerInfoAndStats", "Push r1, 'agility', 1\nSetMember", 0, 2,
-                             "Push r1, 'critical', 0\nSetMember"), "reset");
+                             "Push r1, 'critical', 1\nSetMember"), "reset");
 }
 
 // ------------------------------------------------------------ map_new.swf
 
 inline const char* kMapHelpers = R"(
-// f_HCStat(v): v when it is a positive number, else 0.
+// f_HCStat(v): v when it is at least 1, else 1 (stats start at 1).
 DefineFunction2 f_HCStat(v@r1) regs=2 flags=0x2A
-    Push r1, 0
-    Greater
+    Push r1, 1
+    Less2
+    Not
     If ok
-    Push 0
+    Push 1
     Return
 ok:
     Push r1

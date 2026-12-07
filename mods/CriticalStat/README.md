@@ -7,7 +7,10 @@ Critical, moving up from Magic shows Strength again.
 - **Crit rate:** 1.6% per point (25 points = 40%).
 - **Crit damage:** ×2, +12.5% every 3 points, up to ×3.
 - The vanilla weapon critical hit is replaced.
-- Stat points go up to 125 (5 × 25): +2 per level up to level 24, then +1.
+- Critical starts at 1 point like the other four stats (one green point on the
+  stat screen; 0 from earlier builds loads as 1).
+- Stat points go up to 125 (5 × 25): 5 at level 1, +2 per level up to level 23,
+  then +1 up to level 99.
 - Saved in each character record (`critical`, 1 byte after `agility`).
 
 ## Graphics

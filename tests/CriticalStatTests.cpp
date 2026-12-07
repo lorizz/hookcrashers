@@ -198,10 +198,12 @@ int main() {
         Check(!Text(again, "f_HCCrit").empty() && !Text(again, "f_HCStatPoints").empty(), "helpers defined");
         const std::string load = Text(again, "f_LoadCharacterData");
         Check(load.find("'critical', 'critical', r4, 2, 'ReadStorage'") != std::string::npos, "critical loaded");
+        Check(load.find("'f_HCAtLeast1'") != std::string::npos, "critical loads as at least 1");
+        Check(Text(again, "f_ResetPlayerInfoAndStats").find("Push r1, 'critical', 1") != std::string::npos, "critical starts at 1");
         Check(load.find("Push 42") == std::string::npos && load.find("'f_HCStatsSpent'") != std::string::npos, "points recomputed");
         Check(Text(again, "f_FlushSaveData").find("Push 'critical', r3, 3, 'WriteStorage'") != std::string::npos, "critical saved");
         const std::string exp = Text(again, "f_Exp");
-        Check(exp.find("Push 24") != std::string::npos && exp.find("Push 100") != std::string::npos &&
+        Check(exp.find("Push 23") != std::string::npos && exp.find("Push 100") != std::string::npos &&
               exp.find("Push 79") == std::string::npos, "level thresholds");
         std::printf("--- f_Damage (patched, around the crit)\n");
         const std::size_t at = damage.find("'f_HCCrit'");
