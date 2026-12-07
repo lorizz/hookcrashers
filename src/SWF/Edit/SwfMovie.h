@@ -35,6 +35,9 @@ struct Tag {
     // engine aligns the data of its texture tags (148) by address, so
     // Serialize keeps it (see kAlignedTag).
     int alignment = -1;
+    // Added by an edit: FinalizeDefinitions moves it to where it is first
+    // used and gives it its final id.
+    bool added = false;
 };
 
 // The game's texture definition: its data is 32-byte aligned by address.
@@ -84,10 +87,9 @@ public:
     Tag* FindDefinition(std::uint16_t id);
     Tag* FindSprite(std::uint16_t id);
     std::uint16_t AllocateId();
-    // The engine needs definitions in ascending id order: `definition` (with
-    // an id from AllocateId) goes right after the last top-level definition
-    // and the tags attached to it. Non-definition tags (exports, scaling
-    // grids) go to the same place, after the definitions added before them.
+    // Adds `definition` (with an id from AllocateId), or a tag that refers
+    // to one (export, scaling grid), after the last top-level definition.
+    // FinalizeDefinitions (SwfRefs.h) later moves it to the frame that uses it.
     bool AddDefinition(Tag definition);
     // Copies a DefineSprite under a new id (added like AddDefinition).
     std::uint16_t CloneSprite(std::uint16_t id);

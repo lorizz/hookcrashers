@@ -3,6 +3,7 @@
 #include "Edit/MovieOps.h"
 #include "Edit/SwfImport.h"
 #include "Edit/SwfMovie.h"
+#include "Edit/SwfRefs.h"
 #include "../Core/Logger.h"
 #include "../Core/ModLoader.h"
 #include "../../sdk/include/HookCrashersMovieTypes.h"
@@ -136,6 +137,12 @@ bool Apply(SWFScene* scene, const std::string& path, std::vector<std::unique_ptr
         }
     }
     if (!applied) return false;
+    // New definitions go to the frame that uses them, ids in ascending order.
+    if (!Edit::FinalizeDefinitions(handle.movie, error)) {
+        Core::Logger::Error("Movie API: '%s' not patched, its new definitions could not be placed: %s", name.c_str(),
+                            error.c_str());
+        return false;
+    }
     // The texture tags must keep their address alignment: serialize for the
     // address of the final buffer (padding adds at most 33 bytes per tag).
     std::size_t textures = 0;

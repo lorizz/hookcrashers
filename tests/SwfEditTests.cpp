@@ -3,6 +3,7 @@
 #include "SWF/Edit/As2Assembler.h"
 #include "SWF/Edit/As2Code.h"
 #include "SWF/Edit/SwfImport.h"
+#include "SWF/Edit/SwfRefs.h"
 #include "SWF/Edit/SwfMovie.h"
 #include "SWF/Edit/MovieOps.h"
 
@@ -156,6 +157,46 @@ void ImportTests() {
           "morph shapes refused");
 }
 
+void FinalizeTests() {
+    // Frame 1: shape 1. Frame 2: sprite 2 (places 1), placed on the root.
+    // Frame 3: shape 3. A new shape used by sprite 2 must move to frame 2.
+    Edit::Polygon square;
+    square.points = {0, 0, 10, 0, 10, 10, 0, 10};
+    Bytes timeline;
+    PutTag(timeline, 26, {0x02, 1, 0, 1, 0});
+    PutTag(timeline, 1, {});
+    PutTag(timeline, 0, {});
+    const Bytes bytes = MakeSwf({{32, Edit::BuildShape(1, {square})}, {1, {}}, {39, Sprite(2, timeline, 1)},
+                                 {26, {0x02, 1, 0, 2, 0}}, {1, {}}, {32, Edit::BuildShape(3, {square})}, {1, {}}});
+    Edit::Movie movie;
+    std::string error;
+    Check(movie.Parse(bytes.data(), bytes.size(), error, 0), "finalize movie parses");
+    const std::uint16_t added = Edit::AddShape(movie, {square});
+    Check(added == 4, "new shape takes id 4");
+    Edit::Placement place;
+    place.characterId = added;
+    Check(movie.AddPlacement(2, 1, place), "new shape placed in sprite 2");
+    Edit::Tag exportTag;
+    exportTag.code = Edit::TagExportAssets;
+    exportTag.payload = {1, 0, 4, 0, 'N', 0};
+    Check(movie.AddDefinition(exportTag), "export added");
+    Check(Edit::FinalizeDefinitions(movie, error), "finalized: " + error);
+    std::vector<std::pair<std::uint16_t, int>> order; // code, id
+    for (const Edit::Tag& tag : movie.tags)
+        order.push_back({tag.code, tag.payload.size() >= 2 ? U16At(tag.payload, 0) : -1});
+    // shape 1, frame, NEW shape (id 2) + its export, sprite (id 3), root placement, frame, shape (id 4), frame, end
+    Check(order.size() == 10 && order[2] == std::make_pair<std::uint16_t, int>(32, 2) && order[3].first == 56 &&
+              order[4] == std::make_pair<std::uint16_t, int>(39, 3) && order[7] == std::make_pair<std::uint16_t, int>(32, 4),
+          "new shape moved before its user and renumbered");
+    Check(U16At(movie.tags[3].payload, 2) == 2, "export renumbered");
+    const Edit::Tag* sprite = movie.FindSprite(3);
+    Check(sprite && U16At(sprite->children[0].payload, 3) == 1 && U16At(sprite->children[1].payload, 3) == 2,
+          "sprite placements renumbered");
+    Check(U16At(movie.tags[5].payload, 3) == 3, "root placement renumbered");
+    Check(AscendingIds(movie), "finalized ids ascending");
+    Check(Edit::FinalizeDefinitions(movie, error) && movie.tags.size() == 10, "finalize is idempotent");
+}
+
 void RealImports(const char* dir) {
     // Every sprite of every game movie imported into another one: the shape,
     // text and sprite readers must understand all of the game's graphics.
@@ -192,6 +233,7 @@ void RealImports(const char* dir) {
         }
         definitions += static_cast<int>(imported.size());
         Check(AscendingIds(target), name + " imports keep ascending ids");
+        Check(Edit::FinalizeDefinitions(target, error) && AscendingIds(target), name + " finalizes: " + error);
         const Bytes out = target.Serialize();
         Edit::Movie again;
         Check(again.Parse(out.data(), out.size(), error, 0), name + " imports re-parse: " + error);
@@ -327,6 +369,7 @@ int main() {
           "placement round trip");
 
     ImportTests();
+    FinalizeTests();
     if (const char* dir = std::getenv("HC_TEST_SWF_DIR")) {
         RealMovies(dir);
         RealImports(dir);

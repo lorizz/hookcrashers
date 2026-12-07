@@ -354,6 +354,7 @@ std::uint16_t Movie::AllocateId() {
 }
 
 bool Movie::AddDefinition(Tag definition) {
+    definition.added = true;
     std::size_t last = tags.size();
     std::uint16_t lastId = 0;
     for (std::size_t i = 0; i < tags.size(); ++i) {

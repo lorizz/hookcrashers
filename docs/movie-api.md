@@ -103,8 +103,8 @@ Rules for the files:
 
 - **Uncompressed SWF** (Animate: Publish Settings, uncheck *Compress movie*;
   JPEXS: save without compression). Compressed files are rejected with an error.
-- Not supported: buttons, shape tweens (morph shapes: convert them to frames)
-  and old JPEG bitmaps with shared tables (`DefineBits`).
+- Not supported: old JPEG bitmaps with shared tables (`DefineBits`) and
+  buttons with filters or sounds.
 - Paths are relative to `graphics/` (subfolders are fine, `..` is not).
 - Files are read once per game session, when the first movie that imports
   from them loads.
@@ -117,10 +117,13 @@ Rules for the files:
 
 How new definitions are stored (the engine depends on both):
 
-- **Ascending ids.** The game's movies define characters in ascending id
-  order and the engine needs it. Every new definition (import, `AddShape`,
-  `CreateSprite`, `CloneSprite`) takes the next free id and goes right after
-  the last definition; an imported symbol's parts come before it.
+- **Frames and ascending ids.** The engine adds a root frame's definitions
+  when the timeline reaches that frame (`map_new` has one frame per screen),
+  and needs ids in ascending order. After all patches ran, HookCrashers moves
+  every new definition (import, `AddShape`, `CreateSprite`, `CloneSprite`)
+  right before the first tag that uses it, then renumbers the characters in
+  file order and updates every reference. Ids returned during a patch are
+  valid only inside that patch.
 - **Texture alignment.** The engine reads its texture tags (148) 32-byte
   aligned by address. When a patched movie is rebuilt, padding tags (code
   255, which the engine skips) keep every texture at its original alignment.

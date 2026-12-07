@@ -3,6 +3,7 @@
 #include "CriticalStatPatches.h"
 #include "SWF/Edit/MovieOps.h"
 #include "SWF/Edit/SwfImport.h"
+#include "SWF/Edit/SwfRefs.h"
 
 #include <map>
 
@@ -25,6 +26,20 @@ bool AscendingIds(const Edit::Movie& movie) {
         last = id;
     }
     return true;
+}
+
+// Index of the top-level tag defining `id` and the root frame it is in.
+int DefinitionIndex(const Edit::Movie& movie, std::uint16_t id, int* frame = nullptr) {
+    int frames = 1;
+    for (std::size_t i = 0; i < movie.tags.size(); ++i) {
+        const Edit::Tag& tag = movie.tags[i];
+        if (tag.code == Edit::TagShowFrame) ++frames;
+        if (Edit::IsDefinition(tag.code) && tag.payload.size() >= 2 && (tag.payload[0] | (tag.payload[1] << 8)) == id) {
+            if (frame) *frame = frames;
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 }
 
@@ -159,6 +174,7 @@ int main() {
         const bool ok = CriticalStat::PatchMain(m);
         if (!ok) std::printf("main step failed: %s\n", m.failedStep.c_str());
         Check(ok, "main patched");
+        Check(Edit::FinalizeDefinitions(m.movie, error), "main finalized: " + error);
         Edit::Movie again = Reload(m, "main");
         Check(AscendingIds(again), "main keeps ascending ids");
         const std::string damage = Text(again, "f_Damage");
@@ -184,6 +200,7 @@ int main() {
         const bool ok = CriticalStat::PatchMap(m);
         if (!ok) std::printf("map step failed: %s\n", m.failedStep.c_str());
         Check(ok, "map patched");
+        Check(Edit::FinalizeDefinitions(m.movie, error), "map finalized: " + error);
         Edit::Movie again = Reload(m, "map_new");
         Check(AscendingIds(again), "map_new keeps ascending ids");
         // The engine reads texture tags (148) 32-byte aligned by address: the
@@ -212,9 +229,39 @@ int main() {
         const char* names[] = {"strength", "magic", "defense", "agility", "critical"};
         const std::uint16_t screen = again.FindSpriteWithInstances({names, names + 5});
         Check(screen != 0, "screen has the critical row");
-        Check(again.FindDefinition(m.imported["critical_stat.swf"].at(1)) != nullptr, "glow imported");
-        Check(again.FindDefinition(m.imported["critical_stat.swf"].at(2)) != nullptr, "icon imported");
+        // The new characters must be defined in the root frame that shows the
+        // screen ("stats", frame 3), before the screen sprite that uses them.
         Edit::Placement p;
+        Check(again.FindPlacement(screen, "critical", p), "critical placement");
+        int screenFrame = 0, rowFrame = 0, iconFrame = 0;
+        const int screenAt = DefinitionIndex(again, screen, &screenFrame);
+        const int rowAt = DefinitionIndex(again, p.characterId, &rowFrame);
+        int iconId = 0;
+        for (int i = 0; i < again.PlacementCount(screen); ++i) {
+            Edit::Placement q;
+            again.PlacementAt(screen, i, q);
+            if (q.name.empty() && q.hasMatrix && std::abs(q.matrix.translateY - 158) < 0.01) iconId = q.characterId;
+        }
+        const int iconAt = DefinitionIndex(again, static_cast<std::uint16_t>(iconId), &iconFrame);
+        std::printf("screen id=%u frame %d, critical row id=%u frame %d, icon id=%d frame %d\n", screen, screenFrame,
+                    p.characterId, rowFrame, iconId, iconFrame);
+        Check(screenFrame == 3 && rowFrame == 3 && iconFrame == 3, "new characters in the stats frame");
+        Check(rowAt >= 0 && rowAt < screenAt && iconAt >= 0 && iconAt < screenAt, "defined before the screen");
+        for (const char* player : {"stats1", "stats2", "stats3", "stats4"}) {
+            Edit::Placement s;
+            Check(again.FindPlacement(0, player, s) && s.characterId == screen, std::string(player) + " uses the renumbered screen");
+        }
+        // The glow shape is placed 8 times in the critical row sprite, and defined before it.
+        const Edit::Tag* row = again.FindSprite(p.characterId);
+        Check(row != nullptr, "critical row sprite");
+        int glows = 0;
+        for (const Edit::Tag& child : row->children) {
+            Edit::Placement g;
+            if (child.code != Edit::TagPlaceObject2 || !Edit::ParsePlacement(child.payload, g) || !g.characterId) continue;
+            const Edit::Tag* def = again.FindDefinition(g.characterId);
+            if (def && def->code == 32 && DefinitionIndex(again, g.characterId) < rowAt) ++glows;
+        }
+        Check(glows == 8, "8 glows in the critical row (" + std::to_string(glows) + ")");
         for (const char* n : names) {
             Check(again.FindPlacement(screen, n, p), n);
             std::printf("row %-9s y=%7.2f x=%7.2f scale=%.2f id=%u depth=%u\n", n, p.matrix.translateY, p.matrix.translateX,
