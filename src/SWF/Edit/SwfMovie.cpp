@@ -145,9 +145,10 @@ bool MatrixRange(const std::vector<std::uint8_t>& p, std::size_t& start, std::si
     return true;
 }
 
-bool ReadTags(const std::uint8_t* data, std::size_t size, std::vector<Tag>& out, std::string& error);
+bool ReadTags(const std::uint8_t* data, std::size_t size, std::vector<Tag>& out, std::string& error, std::size_t base);
 
-bool ReadTag(const std::uint8_t* data, std::size_t size, std::size_t& at, Tag& tag, std::string& error) {
+// `base`: address modulo 32 of data[0].
+bool ReadTag(const std::uint8_t* data, std::size_t size, std::size_t& at, Tag& tag, std::string& error, std::size_t base) {
     if (at + 2 > size) { error = "truncated tag header"; return false; }
     const std::uint16_t header = U16(data + at);
     at += 2;
@@ -161,21 +162,22 @@ bool ReadTag(const std::uint8_t* data, std::size_t size, std::size_t& at, Tag& t
     }
     if (length > size - at) { error = "tag past the end"; return false; }
     const std::uint8_t* body = data + at;
+    tag.alignment = static_cast<int>((base + at) % 32);
     at += length;
     if (tag.code == TagDefineSprite) {
         if (length < 4) { error = "short sprite"; return false; }
         tag.payload.assign(body, body + 4);
-        return ReadTags(body + 4, length - 4, tag.children, error);
+        return ReadTags(body + 4, length - 4, tag.children, error, (base + (body + 4 - data)) % 32);
     }
     tag.payload.assign(body, body + length);
     return true;
 }
 
-bool ReadTags(const std::uint8_t* data, std::size_t size, std::vector<Tag>& out, std::string& error) {
+bool ReadTags(const std::uint8_t* data, std::size_t size, std::vector<Tag>& out, std::string& error, std::size_t base) {
     std::size_t at = 0;
     while (at < size) {
         Tag tag;
-        if (!ReadTag(data, size, at, tag, error)) return false;
+        if (!ReadTag(data, size, at, tag, error, base)) return false;
         const bool end = tag.code == TagEnd;
         out.push_back(std::move(tag));
         if (end) break;
@@ -269,7 +271,7 @@ bool SetPlacementMatrix(std::vector<std::uint8_t>& payload, const Matrix& matrix
     return true;
 }
 
-bool Movie::Parse(const std::uint8_t* swf, std::size_t size, std::string& error) {
+bool Movie::Parse(const std::uint8_t* swf, std::size_t size, std::string& error, int baseAddress) {
     tags.clear();
     if (size < 21 || std::memcmp(swf, "FWS", 3) != 0) {
         error = "not an uncompressed SWF";
@@ -286,7 +288,9 @@ bool Movie::Parse(const std::uint8_t* swf, std::size_t size, std::string& error)
         return false;
     }
     m_header.assign(swf, swf + headerSize);
-    return ReadTags(swf + headerSize, fileLength - headerSize, tags, error);
+    const std::size_t base = baseAddress >= 0 ? static_cast<std::size_t>(baseAddress)
+                                              : static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(swf) % 32);
+    return ReadTags(swf + headerSize, fileLength - headerSize, tags, error, (base + headerSize) % 32);
 }
 
 std::size_t Movie::MeasureLength(const std::uint8_t* swf, std::size_t limit) {
@@ -309,9 +313,23 @@ std::size_t Movie::MeasureLength(const std::uint8_t* swf, std::size_t limit) {
     return 0;
 }
 
-std::vector<std::uint8_t> Movie::Serialize() const {
+std::vector<std::uint8_t> Movie::Serialize(std::size_t baseAddress) const {
     std::vector<std::uint8_t> out = m_header;
-    WriteTags(tags, out);
+    for (const Tag& tag : tags) {
+        if (tag.code == kAlignedTag && tag.alignment >= 0) {
+            const std::size_t header = tag.longHeader || tag.payload.size() >= 0x3F ? 6 : 2;
+            const std::size_t at = (baseAddress + out.size() + header) % 32;
+            std::size_t pad = (static_cast<std::size_t>(tag.alignment) + 32 - at) % 32;
+            if (pad == 1) pad = 33; // a tag is at least 2 bytes
+            if (pad) {
+                Tag padding;
+                padding.code = kPaddingTag;
+                padding.payload.assign(pad - 2, 0);
+                WriteTag(padding, out);
+            }
+        }
+        WriteTag(tag, out);
+    }
     const auto length = static_cast<std::uint32_t>(out.size());
     for (int i = 0; i < 4; ++i) out[4 + i] = static_cast<std::uint8_t>(length >> (8 * i));
     return out;

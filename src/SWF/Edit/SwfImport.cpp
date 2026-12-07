@@ -352,7 +352,7 @@ bool Library::Load(const std::uint8_t* data, std::size_t size, std::string& erro
         return false;
     }
     const std::size_t length = Movie::MeasureLength(data, size);
-    if (!length || !movie.Parse(data, length, error)) {
+    if (!length || !movie.Parse(data, length, error, 0)) {
         if (error.empty()) error = "malformed SWF";
         return false;
     }

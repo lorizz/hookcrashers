@@ -100,7 +100,7 @@ void ImportTests() {
     square.points = {0, 0, 10, 0, 10, 10, 0, 10};
     const Bytes targetBytes = MakeSwf({{32, Edit::BuildShape(1, {square})}, {1, {}}});
     Edit::Movie target;
-    Check(target.Parse(targetBytes.data(), targetBytes.size(), error), "target parses");
+    Check(target.Parse(targetBytes.data(), targetBytes.size(), error, 0), "target parses");
     Edit::ImportMap imported;
     const std::uint16_t thing = Edit::ImportSymbol(target, library, 9, imported, 0, "HCThing", error);
     Check(thing != 0, "sprite imported: " + error);
@@ -129,7 +129,7 @@ void ImportTests() {
     Check(!target.AddFrames(0, 1), "root frames refused");
     const Bytes out = target.Serialize();
     Edit::Movie again;
-    Check(again.Parse(out.data(), out.size(), error) && again.FrameCount(empty) == 5, "import serializes");
+    Check(again.Parse(out.data(), out.size(), error, 0) && again.FrameCount(empty) == 5, "import serializes");
 
     // A shape tween is refused with a clear message.
     Bytes morphExports = {1, 0, 3, 0, 'M', 0};
@@ -163,7 +163,7 @@ void RealImports(const char* dir) {
         Check(library.Load(libraryBytes.data(), libraryBytes.size(), error), name + " as library: " + error);
         const Bytes& targetBytes = name == "movie_main.cok6.swf" ? mapBytes : mainBytes;
         Edit::Movie target;
-        Check(target.Parse(targetBytes.data(), targetBytes.size(), error), "target parses");
+        Check(target.Parse(targetBytes.data(), targetBytes.size(), error, 0), "target parses");
         Edit::ImportMap imported;
         for (const Edit::Tag& tag : library.movie.tags) {
             if (tag.code != Edit::TagDefineSprite) continue;
@@ -178,7 +178,7 @@ void RealImports(const char* dir) {
         definitions += static_cast<int>(imported.size());
         const Bytes out = target.Serialize();
         Edit::Movie again;
-        Check(again.Parse(out.data(), out.size(), error), name + " imports re-parse: " + error);
+        Check(again.Parse(out.data(), out.size(), error, 0), name + " imports re-parse: " + error);
     }
     std::printf("real imports: %d sprites, %d definitions from %zu movies\n", sprites, definitions, names.size());
     for (const auto& r : refused) std::printf("  refused %d: %s\n", r.second, r.first.c_str());
@@ -194,7 +194,7 @@ void RealMovies(const char* dir) {
         const Bytes raw = ReadFile(std::string(dir) + "/" + name);
         Edit::Movie movie;
         std::string error;
-        Check(movie.Parse(raw.data(), raw.size(), error), name + " parses: " + error);
+        Check(movie.Parse(raw.data(), raw.size(), error, 0), name + " parses: " + error);
         const Bytes back = movie.Serialize();
         Check(Edit::Movie::MeasureLength(raw.data(), raw.size()) == raw.size(), name + " measured length");
         Check(back.size() == raw.size() && std::equal(back.begin() + 8, back.end(), raw.begin() + 8),
@@ -222,7 +222,7 @@ void RealMovies(const char* dir) {
         const Bytes raw = ReadFile(std::string(dir) + "/movie_main.cok6.swf");
         Edit::Movie movie;
         std::string error;
-        Check(movie.Parse(raw.data(), raw.size(), error), "main parses");
+        Check(movie.Parse(raw.data(), raw.size(), error, 0), "main parses");
         const bool edited = movie.EditFunction("f_Damage", [&](As2::Code& code, int f) {
             const int crit = code.Find({"Push r3, 'hitby'", "GetMember", "Push 'weapon_critical'", "GetMember", "Push 0", "Greater"},
                                        f, code.actions[f].bodyEnd);

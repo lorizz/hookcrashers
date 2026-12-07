@@ -31,7 +31,16 @@ struct Tag {
     std::vector<std::uint8_t> payload; // DefineSprite: only id + frame count; the rest is in `children`
     std::vector<Tag> children;
     bool longHeader = false;           // keep the original header form
+    // Payload address modulo 32 where the tag was read (-1: new tag). The
+    // engine aligns the data of its texture tags (148) by address, so
+    // Serialize keeps it (see kAlignedTag).
+    int alignment = -1;
 };
+
+// The game's texture definition: its data is 32-byte aligned by address.
+constexpr std::uint16_t kAlignedTag = 148;
+// Tag the engine always skips (it marks processed tags with it): used as padding.
+constexpr std::uint16_t kPaddingTag = 255;
 
 // 2x3 matrix: scale/rotate-skew (1.0 = 100%) and translation in pixels.
 struct Matrix {
@@ -61,10 +70,14 @@ class Movie {
 public:
     // `size`: bytes up to and including the root End tag (the header length
     // is not reliable in the game's movies). Serialize() writes the real length.
-    bool Parse(const std::uint8_t* swf, std::size_t size, std::string& error);
+    // `baseAddress`: address the movie is loaded at modulo 32 (-1: the real
+    // address of `swf`, for buffers the game uses; 0 for files).
+    bool Parse(const std::uint8_t* swf, std::size_t size, std::string& error, int baseAddress = -1);
     // Size of a movie in memory: header + tags up to the root End (0 if invalid).
     static std::size_t MeasureLength(const std::uint8_t* swf, std::size_t limit);
-    std::vector<std::uint8_t> Serialize() const;
+    // `baseAddress`: address the result will be loaded at, modulo 32. Padding
+    // tags keep every top-level texture tag at its original alignment.
+    std::vector<std::uint8_t> Serialize(std::size_t baseAddress = 0) const;
 
     std::vector<Tag> tags;
 

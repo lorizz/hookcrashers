@@ -136,7 +136,19 @@ bool Apply(SWFScene* scene, const std::string& path, std::vector<std::unique_ptr
         }
     }
     if (!applied) return false;
-    auto buffer = std::make_unique<std::vector<std::uint8_t>>(handle.movie.Serialize());
+    // The texture tags must keep their address alignment: serialize for the
+    // address of the final buffer (padding adds at most 33 bytes per tag).
+    std::size_t textures = 0;
+    for (const Edit::Tag& tag : handle.movie.tags) textures += tag.code == Edit::kAlignedTag ? 1 : 0;
+    std::vector<std::uint8_t> serialized = handle.movie.Serialize(0);
+    auto buffer = std::make_unique<std::vector<std::uint8_t>>(serialized.size() + 64 * textures);
+    serialized = handle.movie.Serialize(reinterpret_cast<std::uintptr_t>(buffer->data()) % 32);
+    if (serialized.size() > buffer->size()) {
+        Core::Logger::Error("Movie API: '%s' grew while aligning its textures; patches skipped", name.c_str());
+        return false;
+    }
+    std::memcpy(buffer->data(), serialized.data(), serialized.size());
+    buffer->resize(serialized.size()); // shrinking keeps the address
     scene->swfBuffer = buffer->data();
     owned.push_back(std::move(buffer));
     return true;

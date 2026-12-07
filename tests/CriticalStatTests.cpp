@@ -124,7 +124,7 @@ Edit::Movie Reload(EditMovie& m, const char* name) {
     const Bytes bytes = m.movie.Serialize();
     Edit::Movie again;
     std::string error;
-    Check(again.Parse(bytes.data(), bytes.size(), error), std::string(name) + " re-parses: " + error);
+    Check(again.Parse(bytes.data(), bytes.size(), error, 0), std::string(name) + " re-parses: " + error);
     again.EditCode([](As2::Code&, bool&) { return false; }, error);
     Check(again.UndecodableBlocks() == 0, std::string(name) + " every block decodes: " + again.LastDecodeError());
     return again;
@@ -141,7 +141,7 @@ int main() {
         EditMovie m;
         const Bytes raw = ReadFile(std::string(dir) + "/movie_main.cok6.swf");
         std::string error;
-        Check(m.movie.Parse(raw.data(), raw.size(), error), "main parses");
+        Check(m.movie.Parse(raw.data(), raw.size(), error, 0), "main parses");
         const bool ok = CriticalStat::PatchMain(m);
         if (!ok) std::printf("main step failed: %s\n", m.failedStep.c_str());
         Check(ok, "main patched");
@@ -165,11 +165,31 @@ int main() {
         EditMovie m;
         const Bytes raw = ReadFile(std::string(dir) + "/movie_map_new.cok6.swf");
         std::string error;
-        Check(m.movie.Parse(raw.data(), raw.size(), error), "map parses");
+        Check(m.movie.Parse(raw.data(), raw.size(), error, 0), "map parses");
         const bool ok = CriticalStat::PatchMap(m);
         if (!ok) std::printf("map step failed: %s\n", m.failedStep.c_str());
         Check(ok, "map patched");
         Edit::Movie again = Reload(m, "map_new");
+        // The engine reads texture tags (148) 32-byte aligned by address: the
+        // patched movie must keep each one's alignment for any buffer address.
+        std::vector<const Edit::Tag*> original;
+        Edit::Movie pristine;
+        Check(pristine.Parse(raw.data(), raw.size(), error, 0), "map re-parses");
+        for (const Edit::Tag& t : pristine.tags) if (t.code == Edit::kAlignedTag) original.push_back(&t);
+        Check(original.size() == 4, "map_new has 4 texture tags");
+        for (std::size_t base : {0u, 5u, 16u, 31u}) {
+            const Bytes out = m.movie.Serialize(base);
+            Edit::Movie loaded;
+            Check(loaded.Parse(out.data(), out.size(), error, static_cast<int>(base)), "aligned map parses");
+            std::size_t n = 0;
+            for (const Edit::Tag& t : loaded.tags) {
+                if (t.code != Edit::kAlignedTag) continue;
+                Check(n < original.size() && t.alignment == original[n]->alignment && t.payload == original[n]->payload,
+                      "texture " + std::to_string(n) + " aligned at base " + std::to_string(base));
+                ++n;
+            }
+            Check(n == original.size(), "all textures kept");
+        }
         const std::string stat = Text(again, "f_StatScreen");
         Check(stat.find("'critical_stat.title'") != std::string::npos, "critical texts");
         Check(stat.find("Push r2, 'pos', 5") != std::string::npos, "wrap to 5");
