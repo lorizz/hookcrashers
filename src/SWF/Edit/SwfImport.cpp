@@ -1,6 +1,7 @@
 #include "SwfImport.h"
 
-#include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <cstdlib>
 #include <functional>
 #include <set>
@@ -373,15 +374,12 @@ bool Library::Load(const std::uint8_t* data, std::size_t size, std::string& erro
 }
 
 bool Library::LoadFile(const std::string& path, std::string& error) {
-    std::FILE* file = std::fopen(path.c_str(), "rb");
-    if (!file) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
         error = "cannot open " + path;
         return false;
     }
-    std::vector<std::uint8_t> data;
-    std::uint8_t buffer[65536];
-    for (std::size_t n; (n = std::fread(buffer, 1, sizeof(buffer), file)) > 0;) data.insert(data.end(), buffer, buffer + n);
-    std::fclose(file);
+    const std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (!Load(data.data(), data.size(), error)) {
         error = path + ": " + error;
         return false;
