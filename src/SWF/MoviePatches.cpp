@@ -65,7 +65,9 @@ void FromPlacement(const Edit::Placement& p, HookCrashersPlacement& out) {
     out.matrix.rotate1 = p.matrix.rotate1;
     out.matrix.translateX = p.matrix.translateX;
     out.matrix.translateY = p.matrix.translateY;
-    std::strncpy(out.name, p.name.c_str(), sizeof(out.name) - 1);
+    const size_t length = (std::min)(p.name.size(), sizeof(out.name) - 1);
+    std::memcpy(out.name, p.name.data(), length);
+    out.name[length] = '\0';
 }
 
 } // namespace

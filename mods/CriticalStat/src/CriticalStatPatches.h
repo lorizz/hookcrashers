@@ -483,7 +483,7 @@ bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
     critical.hasMatrix = 1;
     critical.matrix = row[3].matrix;
     critical.matrix.translateY = y;
-    std::strcpy(critical.name, "critical");
+    std::memcpy(critical.name, "critical", sizeof("critical"));
     const std::uint16_t rowDepth = m.AddPlacement(screen, 1, critical);
     HookCrashersPlacement iconPlacement;
     iconPlacement.characterId = iconShape;
