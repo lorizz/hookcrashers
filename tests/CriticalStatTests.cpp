@@ -7,6 +7,7 @@
 
 #include <map>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -78,6 +79,11 @@ struct EditMovie {
         out.move = p.flags & 1;
         out.matrix = {p.matrix.scaleX, p.matrix.scaleY, p.matrix.rotate0, p.matrix.rotate1, p.matrix.translateX, p.matrix.translateY};
         std::snprintf(out.name, sizeof(out.name), "%s", p.name.c_str());
+        out.hasColorTransform = p.hasColorTransform;
+        for (int i = 0; i < 4; ++i) {
+            out.colorTransform.multiply[i] = p.colorTransform.multiply[i] / 256.0;
+            out.colorTransform.add[i] = p.colorTransform.add[i];
+        }
     }
     static Edit::Matrix Convert(const HookCrashersMatrix& m) {
         Edit::Matrix out;
@@ -106,6 +112,11 @@ struct EditMovie {
         p.characterId = in.characterId;
         p.hasMatrix = in.hasMatrix;
         p.matrix = Convert(in.matrix);
+        p.hasColorTransform = in.hasColorTransform;
+        for (int i = 0; i < 4; ++i) {
+            p.colorTransform.multiply[i] = static_cast<std::int32_t>(std::lround(in.colorTransform.multiply[i] * 256));
+            p.colorTransform.add[i] = static_cast<std::int32_t>(std::lround(in.colorTransform.add[i]));
+        }
         p.name = in.name;
         return movie.AddPlacement(s, frame, p) ? p.depth : 0;
     }
@@ -251,17 +262,19 @@ int main() {
             Edit::Placement s;
             Check(again.FindPlacement(0, player, s) && s.characterId == screen, std::string(player) + " uses the renumbered screen");
         }
-        // The glow shape is placed 8 times in the critical row sprite, and defined before it.
+        // The magic markers (sparkle + glow) on every second segment, tinted red.
         const Edit::Tag* row = again.FindSprite(p.characterId);
         Check(row != nullptr, "critical row sprite");
-        int glows = 0;
+        int markers = 0;
         for (const Edit::Tag& child : row->children) {
             Edit::Placement g;
             if (child.code != Edit::TagPlaceObject2 || !Edit::ParsePlacement(child.payload, g) || !g.characterId) continue;
-            const Edit::Tag* def = again.FindDefinition(g.characterId);
-            if (def && def->code == 32 && DefinitionIndex(again, g.characterId) < rowAt) ++glows;
+            if (!g.hasColorTransform) continue;
+            ++markers;
+            Check(g.colorTransform.multiply[1] < 100 && g.colorTransform.multiply[2] < 100, "red marker");
+            Check(DefinitionIndex(again, g.characterId) < rowAt, "marker defined before the row");
         }
-        Check(glows == 8, "8 glows in the critical row (" + std::to_string(glows) + ")");
+        Check(markers == 24, "24 markers in the critical row (" + std::to_string(markers) + ")");
         for (const char* n : names) {
             Check(again.FindPlacement(screen, n, p), n);
             std::printf("row %-9s y=%7.2f x=%7.2f scale=%.2f id=%u depth=%u\n", n, p.matrix.translateY, p.matrix.translateX,

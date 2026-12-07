@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -60,6 +61,15 @@ Edit::Matrix ToMatrix(const HookCrashersMatrix& m) {
     return out;
 }
 
+Edit::ColorTransform ToColorTransform(const HookCrashersColorTransform& c) {
+    Edit::ColorTransform out;
+    for (int i = 0; i < 4; ++i) {
+        out.multiply[i] = static_cast<std::int32_t>(std::lround(c.multiply[i] * 256.0));
+        out.add[i] = static_cast<std::int32_t>(std::lround(c.add[i]));
+    }
+    return out;
+}
+
 void FromPlacement(const Edit::Placement& p, HookCrashersPlacement& out) {
     out = HookCrashersPlacement {};
     out.depth = p.depth;
@@ -72,6 +82,11 @@ void FromPlacement(const Edit::Placement& p, HookCrashersPlacement& out) {
     out.matrix.rotate1 = p.matrix.rotate1;
     out.matrix.translateX = p.matrix.translateX;
     out.matrix.translateY = p.matrix.translateY;
+    out.hasColorTransform = p.hasColorTransform ? 1 : 0;
+    for (int i = 0; i < 4; ++i) {
+        out.colorTransform.multiply[i] = p.colorTransform.multiply[i] / 256.0;
+        out.colorTransform.add[i] = p.colorTransform.add[i];
+    }
     const size_t length = (std::min)(p.name.size(), sizeof(out.name) - 1);
     std::memcpy(out.name, p.name.data(), length);
     out.name[length] = '\0';
@@ -303,6 +318,8 @@ __declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieAddPlacement(Hoo
     p.characterId = placement->characterId;
     p.hasMatrix = placement->hasMatrix != 0;
     p.matrix = HookCrashers::SWF::MoviePatches::ToMatrix(placement->matrix);
+    p.hasColorTransform = placement->hasColorTransform != 0;
+    p.colorTransform = HookCrashers::SWF::MoviePatches::ToColorTransform(placement->colorTransform);
     p.name.assign(placement->name, strnlen(placement->name, sizeof(placement->name)));
     if (!m->movie.AddPlacement(spriteId, frame, p)) return Fail(m, "sprite or frame not found"), 0;
     return p.depth;

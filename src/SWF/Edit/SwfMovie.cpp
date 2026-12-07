@@ -218,6 +218,26 @@ bool IsDefinition(std::uint16_t code) {
     }
 }
 
+static std::vector<std::uint8_t> WriteColorTransform(const ColorTransform& c) {
+    bool mult = false, add = false;
+    int n = 1;
+    for (int i = 0; i < 4; ++i) {
+        mult |= c.multiply[i] != 256;
+        add |= c.add[i] != 0;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (mult) n = (std::max)(n, SignedBits(c.multiply[i]));
+        if (add) n = (std::max)(n, SignedBits(c.add[i]));
+    }
+    BitWriter w;
+    w.U(add ? 1 : 0, 1);
+    w.U(mult ? 1 : 0, 1);
+    w.U(static_cast<std::uint32_t>(n), 4);
+    for (int i = 0; mult && i < 4; ++i) w.U(static_cast<std::uint32_t>(c.multiply[i]), n);
+    for (int i = 0; add && i < 4; ++i) w.U(static_cast<std::uint32_t>(c.add[i]), n);
+    return w.Bytes();
+}
+
 bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out) {
     out = Placement {};
     std::size_t start, end;
@@ -227,8 +247,10 @@ bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out) {
         BitReader r(payload.data(), payload.size(), at);
         const bool add = r.U(1), mult = r.U(1);
         const int n = static_cast<int>(r.U(4));
-        for (int i = 0; i < (mult ? 4 : 0) + (add ? 4 : 0); ++i) r.S(n);
+        for (int i = 0; mult && i < 4; ++i) out.colorTransform.multiply[i] = r.S(n);
+        for (int i = 0; add && i < 4; ++i) out.colorTransform.add[i] = r.S(n);
         if (!r.Ok()) return false;
+        out.hasColorTransform = true;
         at = r.BytePosition();
     }
     if (out.flags & 0x10) at += 2;
@@ -246,6 +268,7 @@ std::vector<std::uint8_t> EncodePlacement(const Placement& placement) {
     std::uint8_t flags = placement.flags & 0x01;
     if (placement.characterId) flags |= 0x02;
     if (placement.hasMatrix) flags |= 0x04;
+    if (placement.hasColorTransform) flags |= 0x08;
     if (!placement.name.empty()) flags |= 0x20;
     std::vector<std::uint8_t> out {flags};
     PutU16(out, placement.depth);
@@ -253,6 +276,10 @@ std::vector<std::uint8_t> EncodePlacement(const Placement& placement) {
     if (placement.hasMatrix) {
         const auto m = WriteMatrix(placement.matrix);
         out.insert(out.end(), m.begin(), m.end());
+    }
+    if (placement.hasColorTransform) {
+        const auto c = WriteColorTransform(placement.colorTransform);
+        out.insert(out.end(), c.begin(), c.end());
     }
     if (!placement.name.empty()) {
         out.insert(out.end(), placement.name.begin(), placement.name.end());

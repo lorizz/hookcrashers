@@ -139,9 +139,10 @@ or build a new sprite with `CreateSprite` + `AddPlacement` on each frame.
 | `CloneSprite(id)` | Copies a sprite under a new id. |
 | `FrameCount`, `PlacementCount`, `GetPlacement`, `FindPlacement` | Read a sprite's timeline (frame 1). |
 | `SetPlacementMatrix(sprite, index, matrix)` | Moves, scales or rotates a placement. |
-| `AddPlacement(sprite, frame, placement)` | Places a character on a free depth (returns it). |
+| `AddPlacement(sprite, frame, placement)` | Places a character on a free depth (returns it). Set `hasColorTransform` and `colorTransform` (multiply/add per r, g, b, a) to tint it. |
 | `RemoveAtFrame(sprite, frame, depth)` | Removes a depth in a frame. |
 | `AddShape(polygons, count)` | Adds a shape of solid-filled polygons (`0xRRGGBBAA`) built in code; returns its id. Prefer `Import` for real artwork. |
 
 Coordinates are in pixels. `mods/CriticalStat` is a complete example: it imports
-`graphics/critical_stat.swf` (`CritSegmentGlow`, `CritIcon`) into the level-up screen.
+`graphics/critical_stat.swf` (`CritIcon`) into the level-up screen and copies the
+magic row's particle markers onto the new row, tinted red with a color transform.

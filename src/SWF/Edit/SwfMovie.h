@@ -51,12 +51,20 @@ struct Matrix {
     double translateX = 0, translateY = 0;
 };
 
+// CXFORMWITHALPHA: channel = channel * multiply / 256 + add (r, g, b, a).
+struct ColorTransform {
+    std::int32_t multiply[4] = {256, 256, 256, 256};
+    std::int32_t add[4] = {0, 0, 0, 0};
+};
+
 struct Placement {
     std::uint8_t flags = 0;
     std::uint16_t depth = 0;
     std::uint16_t characterId = 0;
     bool hasMatrix = false;
     Matrix matrix;
+    bool hasColorTransform = false;
+    ColorTransform colorTransform;
     std::string name;
 };
 

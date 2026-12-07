@@ -11,6 +11,13 @@ struct HookCrashersMatrix {
     double translateX = 0, translateY = 0;
 };
 
+// Color transform: channel = channel * multiply + add (r, g, b, a order;
+// multiply 1.0 = unchanged, add in 0..255 units).
+struct HookCrashersColorTransform {
+    double multiply[4] = {1, 1, 1, 1};
+    double add[4] = {0, 0, 0, 0};
+};
+
 // One PlaceObject2 of a timeline.
 struct HookCrashersPlacement {
     std::uint16_t depth = 0;       // 0 when adding: first free depth
@@ -19,6 +26,8 @@ struct HookCrashersPlacement {
     std::uint8_t move = 0;
     HookCrashersMatrix matrix;
     char name[64] = {};            // instance name ("" = unnamed)
+    std::uint8_t hasColorTransform = 0;
+    HookCrashersColorTransform colorTransform;
 };
 
 // A solid polygon: `pointCount` (x, y) pairs in pixels, color 0xRRGGBBAA.

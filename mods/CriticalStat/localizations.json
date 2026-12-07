@@ -1,46 +1,46 @@
 {
   "en": {
     "critical_stat.title": "Critical",
-    "critical_stat.description": "+ Critical Rate\n+ Critical Damage"
+    "critical_stat.description": "+ Critical Rate / Critical Damage"
   },
   "it": {
     "critical_stat.title": "Critico",
-    "critical_stat.description": "+ Probabilità di critico\n+ Danno critico"
+    "critical_stat.description": "+ Probabilità di critico / Danno critico"
   },
   "de": {
     "critical_stat.title": "Kritisch",
-    "critical_stat.description": "+ Kritische Trefferchance\n+ Kritischer Schaden"
+    "critical_stat.description": "+ Kritische Trefferchance / Kritischer Schaden"
   },
   "fr": {
     "critical_stat.title": "Critique",
-    "critical_stat.description": "+ Chances de critique\n+ Dégâts critiques"
+    "critical_stat.description": "+ Chances de critique / Dégâts critiques"
   },
   "es": {
     "critical_stat.title": "Crítico",
-    "critical_stat.description": "+ Probabilidad de crítico\n+ Daño crítico"
+    "critical_stat.description": "+ Probabilidad de crítico / Daño crítico"
   },
   "pt": {
     "critical_stat.title": "Crítico",
-    "critical_stat.description": "+ Chance de crítico\n+ Dano crítico"
+    "critical_stat.description": "+ Chance de crítico / Dano crítico"
   },
   "ru": {
     "critical_stat.title": "Крит",
-    "critical_stat.description": "+ Шанс крита\n+ Критический урон"
+    "critical_stat.description": "+ Шанс крита / Критический урон"
   },
   "ko": {
     "critical_stat.title": "치명타",
-    "critical_stat.description": "+ 치명타 확률\n+ 치명타 피해"
+    "critical_stat.description": "+ 치명타 확률 / 치명타 피해"
   },
   "ja": {
     "critical_stat.title": "クリティカル",
-    "critical_stat.description": "+ クリティカル率\n+ クリティカルダメージ"
+    "critical_stat.description": "+ クリティカル率 / クリティカルダメージ"
   },
   "zh_cn": {
     "critical_stat.title": "暴击",
-    "critical_stat.description": "+ 暴击率\n+ 暴击伤害"
+    "critical_stat.description": "+ 暴击率 / 暴击伤害"
   },
   "zh_tw": {
     "critical_stat.title": "暴擊",
-    "critical_stat.description": "+ 暴擊率\n+ 暴擊傷害"
+    "critical_stat.description": "+ 暴擊率 / 暴擊傷害"
   }
 }

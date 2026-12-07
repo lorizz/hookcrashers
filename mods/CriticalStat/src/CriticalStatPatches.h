@@ -9,11 +9,12 @@
 //   - fifth stat "critical", 0..25 points, saved in the character record
 //     (character field "critical", 1 byte, after "agility");
 //   - crit chance = 1.6% per point (25 points = 40%), melee hits of players;
-//   - crit damage = x2, +12.5% every 3 points (8 glowing segments) = x3 at 24;
+//   - crit damage = x2, +12.5% every 3 points = x3 at 24;
 //   - the vanilla weapon crit (1/weapon_critical, x4) is removed;
 //   - skill points: +2 per level up to 24, then +1 up to 99: 125 = 5 x 25.
 #include "HookCrashersMovieTypes.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -377,14 +378,72 @@ bool PatchStatScreenCode(M& m) {
            Check(m, m.Insert("f_StatScreen", kHighlightMove, 2, 0, kCriticalTexts), "texts down");
 }
 
-// Layout: five rows where there were four, a new row with 8 glowing segments
-// and a critical icon.
+// Layout: five rows where there were four, a new row with red particle
+// markers on every second segment and the weapons' critical skull icon.
 struct Layout {
     double firstRowY = -150, rowSpacing = 77;
 };
 
 // Graphics: mods/CriticalStat/graphics/critical_stat.swf (editable in JPEXS or Animate).
 inline const char* kGraphics = "critical_stat.swf";
+
+// The magic row shows particle markers (a sparkle shape and a glow sprite)
+// over some of its segments. Copies the first group of them, in row
+// coordinates, onto every second segment of `critRow`, tinted red.
+template <class M>
+bool AddCriticalMarkers(M& m, std::uint16_t screen, double magicY, const HookCrashersMatrix& magicRow, std::uint16_t critRow) {
+    std::vector<HookCrashersPlacement> markers;
+    const int count = m.PlacementCount(screen);
+    for (int i = 0; i < count; ++i) {
+        HookCrashersPlacement p;
+        if (!m.GetPlacement(screen, i, p) || !p.hasMatrix || p.name[0] || !p.characterId) continue;
+        if (std::fabs(p.matrix.translateY - magicY) > 20 || p.matrix.translateX < magicRow.translateX - 120) continue;
+        markers.push_back(p);
+    }
+    if (!Check(m, !markers.empty(), "magic markers")) return false;
+    double first = markers[0].matrix.translateX;
+    for (const auto& p : markers) first = (std::min)(first, p.matrix.translateX);
+    std::vector<HookCrashersPlacement> group;
+    for (auto p : markers) {
+        if (p.matrix.translateX > first + 6) continue;
+        // Screen -> row coordinates (the rows are not rotated).
+        p.matrix.translateX = (p.matrix.translateX - magicRow.translateX) / magicRow.scaleX;
+        p.matrix.translateY = (p.matrix.translateY - magicRow.translateY) / magicRow.scaleY;
+        p.matrix.scaleX /= magicRow.scaleX;
+        p.matrix.scaleY /= magicRow.scaleY;
+        group.push_back(p);
+    }
+    // The segment the group sits on.
+    HookCrashersPlacement anchor;
+    double best = 1e9;
+    for (int i = 0, n = m.PlacementCount(critRow); i < n; ++i) {
+        HookCrashersPlacement s;
+        if (!m.GetPlacement(critRow, i, s) || s.name[0] != 's' || !s.hasMatrix) continue;
+        const double d = std::fabs(s.matrix.translateX - group[0].matrix.translateX);
+        if (d < best) best = d, anchor = s;
+    }
+    if (!Check(m, best < 10, "marker segment")) return false;
+    for (int point = 2; point <= 24; point += 2) {
+        char segment[8];
+        std::snprintf(segment, sizeof(segment), "s%d", point);
+        HookCrashersPlacement s;
+        if (!Check(m, m.FindPlacement(critRow, segment, s) >= 0 && s.hasMatrix, "segment")) return false;
+        for (HookCrashersPlacement p : group) {
+            p.depth = 0;
+            p.move = 0;
+            p.matrix.translateX += s.matrix.translateX - anchor.matrix.translateX;
+            // Red instead of the magic tint (white art -> 255, 64, 64); alpha kept.
+            p.hasColorTransform = 1;
+            const double rgb[3] = {1, 0.25, 0.25};
+            for (int c = 0; c < 3; ++c) {
+                p.colorTransform.multiply[c] = rgb[c];
+                p.colorTransform.add[c] = 0;
+            }
+            if (!Check(m, m.AddPlacement(critRow, 1, p) != 0, "marker")) return false;
+        }
+    }
+    return true;
+}
 
 template <class M>
 bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
@@ -433,25 +492,14 @@ bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
     highlight.matrix.translateY = layout.firstRowY;
     if (!Check(m, m.SetPlacementMatrix(screen, highlightIndex, highlight.matrix), "highlight scale")) return false;
 
-    // The critical row: a copy of the row sprite with a red glow on every
-    // third segment.
+    // The critical row: a copy of the row sprite with the magic row's
+    // particle markers, tinted red, on every second segment.
     const std::uint16_t rowSprite = row[3].characterId;
     const std::uint16_t critRow = m.CloneSprite(rowSprite);
     if (!Check(m, critRow != 0, "row clone")) return false;
-    const std::uint16_t glowShape = m.Import(kGraphics, "CritSegmentGlow");
-    if (!Check(m, glowShape != 0, "glow graphic")) return false;
-    for (int point = 3; point <= 24; point += 3) {
-        char segment[8];
-        std::snprintf(segment, sizeof(segment), "s%d", point);
-        HookCrashersPlacement s;
-        if (!Check(m, m.FindPlacement(critRow, segment, s) >= 0, "segment")) return false;
-        HookCrashersPlacement g;
-        g.depth = static_cast<std::uint16_t>(s.depth + 2);
-        g.characterId = glowShape;
-        g.hasMatrix = 1;
-        g.matrix = s.matrix;
-        if (!Check(m, m.AddPlacement(critRow, 1, g) != 0, "glow")) return false;
-    }
+    HookCrashersPlacement magic;
+    if (!Check(m, m.FindPlacement(screen, "magic", magic) >= 0, "magic row")) return false;
+    if (!AddCriticalMarkers(m, screen, magic.matrix.translateY, magic.matrix, critRow)) return false;
 
     const std::uint16_t iconShape = m.Import(kGraphics, "CritIcon");
     if (!Check(m, iconShape != 0, "icon graphic")) return false;

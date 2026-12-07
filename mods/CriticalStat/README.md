@@ -10,10 +10,11 @@ A fifth character stat, **Critical**, on the level-up screen.
 
 ## Graphics
 
-`graphics/critical_stat.swf` holds the artwork: `CritSegmentGlow` (the red glow
-over every third segment, 25x67 px centred) and `CritIcon` (the row icon,
-centred). Open it in JPEXS or Animate to redraw them; keep the linkage names
-and save it uncompressed. `tools/MakeGraphics.cpp` recreates the original file.
+`graphics/critical_stat.swf` holds the row icon, `CritIcon`: the critical skull
+of the weapon panel (centred). Open it in JPEXS or Animate to redraw it; keep
+the linkage name and save it uncompressed. `tools/MakeGraphics.cpp` recreates
+the original file from a dump of the pause movie. The red particle markers on
+every second segment are the magic row's own, copied with a red tint.
 
 Install: extract `CriticalStat-mod.zip` into the game's `mods` folder. Requires
 HookCrashers 5.4.0 or later.
