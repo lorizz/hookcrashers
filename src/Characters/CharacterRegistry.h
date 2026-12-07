@@ -52,6 +52,8 @@ public:
     int RecordSize() const;
     int SaveSize() const;
     int SavePayloadSize() const;
+    // End of the character records; the keybinds follow at the next multiple of 8.
+    int RecordsEnd() const;
     int KeybindsOffset() const;
 
 private:

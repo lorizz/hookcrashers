@@ -6,6 +6,7 @@
 #include "../src/Save/SaveLayout.h"
 #include "../src/Save/SlotMeta.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -265,7 +266,34 @@ int main() {
         Layout::RecordFormat crit;
         crit.extras.push_back({"critical", 1, {1}});
         Check(vanilla.Stride() == 0x30 && crit.Stride() == 0x31, "format strides");
-        Check(Layout::SizeFor(2, 0x31) == 0x40 + 44 * 0x31 + Layout::kTailSize, "size with a larger record");
+        Check(Layout::SizeFor(2, 0x31) == 0x8B0 + Layout::kTailSize, "size with a larger record (keybinds 8-aligned)");
+        for (std::size_t stride = 0x30; stride <= 0x40; ++stride) {
+            for (std::size_t n = 0; n <= 12; ++n) {
+                Check(Layout::SizeFor(n, stride) % 8 == 0, "save size is a multiple of the cipher block");
+                Check(Layout::AddonCountForSize(Layout::SizeFor(n, stride), stride) == static_cast<int>(n), "addon count round trip");
+            }
+        }
+        Check(Layout::SizeFor(3) == 0x850 + 3 * 0x30, "no padding with vanilla records");
+        {
+            // A save of a 5.4.0 development build: unpadded, the cut block lost
+            // the last 3 checksum bytes.
+            const std::size_t unpadded = 0x40 + 43 * 0x31 + Layout::kTailSize; // 0x8AB
+            Bytes old(unpadded);
+            for (std::size_t i = 0; i < old.size(); ++i) old[i] = static_cast<std::uint8_t>(i * 7);
+            Crypto::StoreChecksum(old);
+            for (std::size_t i = unpadded - 3; i < unpadded; ++i) old[i] ^= 0x5A;
+            Bytes keybinds(old.end() - Layout::kTailSize, old.end() - 4);
+            Bytes fixed = old;
+            Check(Layout::RepairUnalignedSave(fixed), "unaligned save repaired");
+            Check(fixed.size() == Layout::SizeFor(1, 0x31) && Crypto::HasValidChecksum(fixed), "padded size, valid checksum");
+            Check(std::equal(old.begin(), old.begin() + (unpadded - Layout::kTailSize), fixed.begin()), "records kept");
+            Check(Bytes(fixed.end() - Layout::kTailSize, fixed.end() - 4) == keybinds, "keybinds kept");
+            Bytes wrong = old;
+            wrong[unpadded - 4] ^= 1;
+            Check(!Layout::RepairUnalignedSave(wrong), "first checksum byte must match");
+            Bytes aligned(Layout::SizeFor(1, 0x31));
+            Check(!Layout::RepairUnalignedSave(aligned), "aligned saves are left alone");
+        }
         Check(Layout::AddonCountForSize(Layout::SizeFor(5, 0x31), 0x31) == 5, "addon count from size and stride");
 
         // Vanilla -> critical: every record gets the default, vanilla bytes stay.

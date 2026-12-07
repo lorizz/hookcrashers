@@ -124,8 +124,14 @@ int Registry::RecordSize() const {
     return static_cast<int>(FieldRegistry::Instance().Stride());
 }
 
-int Registry::KeybindsOffset() const {
+int Registry::RecordsEnd() const {
     return static_cast<int>(NativeDB::kGlobalDataSize) + SaveCharacterSlotCount() * RecordSize();
+}
+
+int Registry::KeybindsOffset() const {
+    // 8-byte aligned so the save size stays a multiple of the cipher block
+    // (see Save/SaveLayout.h); no padding with 0x30-byte records.
+    return (RecordsEnd() + 7) / 8 * 8;
 }
 
 int Registry::SavePayloadSize() const {

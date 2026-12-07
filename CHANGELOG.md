@@ -11,12 +11,14 @@ release notes.
 
 - **Character fields:** mods can add fields of any size to the character record of the save with `RegisterCharacterField(name, size, after, default)` (Lua) or `HookCrashers::RegisterCharacterField` (C++). The record grows from `0x30` bytes by the size of every field; the data stays inside the save, in each character's record, and the game code that addresses records is patched in memory to use the new size.
 - **Fields by name in ActionScript:** `ReadStorage(port, "agility")` and `WriteStorage(port, "critical", value)` read and write a field of the port's current character by name (optional record index as last argument). Lua and C++ get `ReadCharacterField`, `WriteCharacterField`, `GetCharacterRecord` and `GetCharacterRecordSize`.
-- **Movie API (C++):** `RegisterMoviePatch` lets native mods edit game movies while they load: insert or replace ActionScript in a function by pattern, add functions, add shapes, create and clone sprites, add frames and place (with an optional color transform), move or remove instances. See `docs/movie-api.md`.
+- **Movie API (C++):** `RegisterMoviePatch` lets native mods edit game movies while they load: insert or replace ActionScript in a function by pattern, add functions, add shapes, create and clone sprites, add frames and place (with an optional color transform), move, name or remove instances. See `docs/movie-api.md`.
 - **Mod graphics folder:** `mods/<mod>/graphics/` holds SWF files made with Animate or JPEXS; `Import(file, symbol)` copies a symbol by linkage name into a game movie with everything it uses (shapes, sprites and their frames, bitmaps, fonts, texts), with new ids.
-- **Critical Stat mod** (`CriticalStat-mod.zip`): a fifth stat, Critical, on the level-up screen. 1.6% crit rate per point, crit damage from ×2 up to ×3, replaces the vanilla weapon crit; stat points go up to 125. Its row uses the weapons' critical skull and red particle markers on every second segment; the artwork is in `graphics/critical_stat.swf`. Translated into the 11 game languages.
+- **Critical Stat mod** (`CriticalStat-mod.zip`): a fifth stat, Critical, on the level-up screen. 1.6% crit rate per point, crit damage from ×2 up to ×3, replaces the vanilla weapon crit; stat points go up to 125. The screen shows four rows and scrolls to Critical, the fifth; its row uses the weapons' critical skull and red particle markers on every second segment; the artwork is in `graphics/critical_stat.swf`. Translated into the 11 game languages.
 - **Save slots keep the record format:** the slot metadata lists the fields; when mods add, remove or resize fields every record (stashed characters included) is converted, keeping the values of the fields that still exist.
 
 ### Fixed
+
+- **Saves with character fields stay valid:** with a record size that is not a multiple of 8 the save size was odd, and the game (which encrypts 8-byte blocks, rounding the last one up) cut the end of the file: the checksum broke and the slot reset on every launch. The keybinds now start at a multiple of 8 (no change for saves without fields), and saves written by the earlier 5.4.0 builds are repaired when the slot loads.
 
 - The DLC unlock mirror wrote the workshop characters at a fixed offset, which fell into the addon character records when addon characters were installed.
 

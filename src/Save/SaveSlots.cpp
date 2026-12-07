@@ -183,6 +183,11 @@ bool Encrypt(std::vector<std::uint8_t>& data) {
     return true;
 }
 
+bool WritePlain(const std::string& name, std::vector<std::uint8_t> plain) {
+    Crypto::StoreChecksum(plain);
+    return Encrypt(plain) && g_storage.Write(name, plain);
+}
+
 // Decrypted, checksum-valid, current-version save.
 bool ReadPlain(const std::string& name, std::vector<std::uint8_t>& plain, std::string& error) {
     if (!g_storage.Read(name, plain)) {
@@ -192,6 +197,17 @@ bool ReadPlain(const std::string& name, std::vector<std::uint8_t>& plain, std::s
     if (!Decrypt(plain)) {
         error = "save encryption tables unavailable";
         return false;
+    }
+    if (name != kVanillaSaveName && plain.size() > Crypto::kVersionOffset &&
+        plain[Crypto::kVersionOffset] == Crypto::kCurrentSaveVersion && Layout::RepairUnalignedSave(plain)) {
+        // Written by a 5.4.0 development build (see RepairUnalignedSave): keep
+        // the progress, store the padded layout.
+        if (!WritePlain(name, plain)) {
+            error = "cannot rewrite " + name + " with the padded layout";
+            return false;
+        }
+        Core::Logger::Warn("SaveSlots: %s had an unaligned size; repaired (0x%X bytes)", name.c_str(),
+                           static_cast<unsigned>(plain.size()));
     }
     if (!Crypto::HasValidChecksum(plain)) {
         error = name + " has an invalid checksum (other Steam account or damaged file)";
@@ -204,10 +220,6 @@ bool ReadPlain(const std::string& name, std::vector<std::uint8_t>& plain, std::s
     return true;
 }
 
-bool WritePlain(const std::string& name, std::vector<std::uint8_t> plain) {
-    Crypto::StoreChecksum(plain);
-    return Encrypt(plain) && g_storage.Write(name, plain);
-}
 
 // Mod fields of every character record, as registered this session.
 Layout::RecordFormat CurrentFormat() {

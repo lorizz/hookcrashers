@@ -8,11 +8,30 @@
 namespace HookCrashers::Save::Layout {
 
 int AddonCountForSize(std::size_t size, std::size_t stride) {
-    const std::size_t minimum = SizeFor(0, stride);
-    if (stride < kCharacterSize || size < minimum || (size - minimum) % stride != 0) {
-        return -1;
+    if (stride < kCharacterSize || size < SizeFor(0, stride)) return -1;
+    // The padding before the keybinds is under 8 bytes (less than a record),
+    // so the count is this estimate or the next one.
+    const std::size_t estimate = (size - SizeFor(0, stride)) / stride;
+    for (std::size_t count = estimate; count <= estimate + 1; ++count) {
+        if (SizeFor(count, stride) == size) return static_cast<int>(count);
     }
-    return static_cast<int>((size - minimum) / stride);
+    return -1;
+}
+
+bool RepairUnalignedSave(std::vector<std::uint8_t>& plain) {
+    const std::size_t size = plain.size();
+    const std::size_t cut = size % kSaveAlignment;
+    if (cut == 0 || cut > 3 || size < kGlobalSize + kTailSize) return false;
+    // The first checksum byte is in the last whole block: it must match, or
+    // this is not such a save (other Steam account, damaged file).
+    if ((Crypto::Checksum(plain.data(), size) & 0xFF) != plain[size - 4]) return false;
+    const std::size_t recordsEnd = size - kTailSize;
+    std::vector<std::uint8_t> fixed(plain.begin(), plain.begin() + static_cast<std::ptrdiff_t>(recordsEnd));
+    fixed.resize(KeybindsOffsetFor(recordsEnd), 0);
+    fixed.insert(fixed.end(), plain.end() - static_cast<std::ptrdiff_t>(kTailSize), plain.end());
+    Crypto::StoreChecksum(fixed);
+    plain = std::move(fixed);
+    return true;
 }
 
 std::size_t RecordFormat::Stride() const {

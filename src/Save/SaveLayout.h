@@ -6,8 +6,15 @@
 //   0x040  32 base characters       (stride bytes each: 0x30 + mod fields)
 //   ...    N addon characters        (HookCrashers, in registration order)
 //   ...    10 workshop characters
+//   ...    zero padding up to a multiple of 8 (only with mod fields)
 //   ...    keybinds (0x2C)
 //   end-4  checksum
+//
+// The game encrypts the save in 8-byte Blowfish blocks and rounds the last
+// block up past the end of the buffer, so a save whose size is not a multiple
+// of 8 loses its last bytes (and its checksum) when written. With 0x30-byte
+// records the size is always a multiple of 8; larger records get padding
+// before the keybinds (0x2C + 4 = 0x30 bytes of tail keep the alignment).
 //
 // Vanilla is N = 0 (0x850 bytes). Remap() moves a save from one addon list to
 // another by character key, so adding, removing or reordering mods never shifts
@@ -61,12 +68,25 @@ void ConvertStash(Stash& stash, const RecordFormat& from, const RecordFormat& to
 // Fills the default data of addon `addonIndex` (0-based) of the new layout.
 using InitAddon = std::function<void(std::size_t addonIndex, std::uint8_t* character)>;
 
+constexpr std::size_t kSaveAlignment = 8;
+// Offset of the keybinds: the end of the records, rounded up to kSaveAlignment.
+constexpr std::size_t KeybindsOffsetFor(std::size_t recordsEnd) {
+    return (recordsEnd + kSaveAlignment - 1) / kSaveAlignment * kSaveAlignment;
+}
 constexpr std::size_t SizeFor(std::size_t addonCount, std::size_t stride = kCharacterSize) {
-    return kGlobalSize + (kBaseCharacters + addonCount + kWorkshopCharacters) * stride + kTailSize;
+    return KeybindsOffsetFor(kGlobalSize + (kBaseCharacters + addonCount + kWorkshopCharacters) * stride) + kTailSize;
 }
 constexpr std::size_t FirstAddonOffset(std::size_t stride) {
     return kGlobalSize + kBaseCharacters * stride;
 }
+
+// Saves written by 5.4.0 development builds with mod fields had no padding:
+// their size was not a multiple of 8 and the game cut the last cipher block,
+// losing only checksum bytes (size % 8 <= 3: the first one survives and
+// is checked). `plain` (decrypted, with the
+// cut bytes still encrypted) becomes the padded layout with a fresh checksum.
+// False when the size is aligned already or more than the checksum was lost.
+bool RepairUnalignedSave(std::vector<std::uint8_t>& plain);
 
 // Addon count implied by a save size, or -1 if the size is not a valid layout.
 int AddonCountForSize(std::size_t size, std::size_t stride = kCharacterSize);

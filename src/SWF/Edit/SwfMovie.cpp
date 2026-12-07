@@ -238,7 +238,9 @@ static std::vector<std::uint8_t> WriteColorTransform(const ColorTransform& c) {
     return w.Bytes();
 }
 
-bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out) {
+namespace {
+// Parses up to the name: `nameAt` is where the name is (or would go).
+bool ParseUpToName(const std::vector<std::uint8_t>& payload, Placement& out, std::size_t& nameAt) {
     out = Placement {};
     std::size_t start, end;
     if (!MatrixRange(payload, start, end, &out)) return false;
@@ -254,6 +256,14 @@ bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out) {
         at = r.BytePosition();
     }
     if (out.flags & 0x10) at += 2;
+    nameAt = at;
+    return at <= payload.size();
+}
+} // namespace
+
+bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out) {
+    std::size_t at;
+    if (!ParseUpToName(payload, out, at)) return false;
     if (out.flags & 0x20) {
         if (at >= payload.size()) return false;
         const void* zero = std::memchr(payload.data() + at, 0, payload.size() - at);
@@ -261,6 +271,24 @@ bool ParsePlacement(const std::vector<std::uint8_t>& payload, Placement& out) {
         out.name.assign(reinterpret_cast<const char*>(payload.data() + at),
                         static_cast<const std::uint8_t*>(zero) - (payload.data() + at));
     }
+    return true;
+}
+
+bool SetPlacementName(std::vector<std::uint8_t>& payload, const std::string& name) {
+    Placement p;
+    std::size_t at;
+    if (name.empty() || name.find('\0') != std::string::npos || !ParseUpToName(payload, p, at)) return false;
+    if (p.flags & 0x20) {
+        if (at >= payload.size()) return false;
+        const void* zero = std::memchr(payload.data() + at, 0, payload.size() - at);
+        if (!zero) return false;
+        payload.erase(payload.begin() + static_cast<std::ptrdiff_t>(at),
+                      payload.begin() + (static_cast<const std::uint8_t*>(zero) - payload.data()) + 1);
+    }
+    std::vector<std::uint8_t> bytes(name.begin(), name.end());
+    bytes.push_back(0);
+    payload.insert(payload.begin() + static_cast<std::ptrdiff_t>(at), bytes.begin(), bytes.end());
+    payload[0] |= 0x20;
     return true;
 }
 
@@ -521,6 +549,11 @@ bool Movie::PlacementAt(std::uint16_t spriteId, int index, Placement& out) {
 bool Movie::SetPlacementMatrixAt(std::uint16_t spriteId, int index, const Matrix& matrix) {
     Tag* tag = NthPlacement(Timeline(spriteId), index);
     return tag && SetPlacementMatrix(tag->payload, matrix);
+}
+
+bool Movie::SetPlacementNameAt(std::uint16_t spriteId, int index, const std::string& name) {
+    Tag* tag = NthPlacement(Timeline(spriteId), index);
+    return tag && SetPlacementName(tag->payload, name);
 }
 
 bool Movie::AddPlacement(std::uint16_t spriteId, int frame, Placement placement) {

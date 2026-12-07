@@ -106,6 +106,7 @@ struct EditMovie {
         return -1;
     }
     bool SetPlacementMatrix(std::uint16_t s, int i, const HookCrashersMatrix& m) { return movie.SetPlacementMatrixAt(s, i, Convert(m)); }
+    bool SetPlacementName(std::uint16_t s, int i, const char* name) { return movie.SetPlacementNameAt(s, i, name); }
     std::uint16_t AddPlacement(std::uint16_t s, int frame, const HookCrashersPlacement& in) {
         Edit::Placement p;
         p.depth = in.depth ? in.depth : movie.FreeDepth(s);
@@ -247,12 +248,17 @@ int main() {
         int screenFrame = 0, rowFrame = 0, iconFrame = 0;
         const int screenAt = DefinitionIndex(again, screen, &screenFrame);
         const int rowAt = DefinitionIndex(again, p.characterId, &rowFrame);
-        int iconId = 0;
-        for (int i = 0; i < again.PlacementCount(screen); ++i) {
+        Edit::Placement icon;
+        Check(again.FindPlacement(screen, "hc_row5_0", icon), "critical icon named for the scroll");
+        const int iconId = icon.characterId;
+        // Every other row has named items (icons, magic markers) that scroll with it.
+        for (const char* item : {"hc_row1_0", "hc_row2_0", "hc_row2_1", "hc_row3_0", "hc_row4_0"}) {
             Edit::Placement q;
-            again.PlacementAt(screen, i, q);
-            if (q.name.empty() && q.hasMatrix && std::abs(q.matrix.translateY - 158) < 0.01) iconId = q.characterId;
+            Check(again.FindPlacement(screen, item, q), std::string("row item ") + item);
         }
+        Check(stat.find("'f_HCStatRows'") != std::string::npos, "scroll calls");
+        const std::string rows = Text(again, "f_HCStatRows");
+        std::printf("--- f_HCStatRows\n%s", rows.c_str());
         const int iconAt = DefinitionIndex(again, static_cast<std::uint16_t>(iconId), &iconFrame);
         std::printf("screen id=%u frame %d, critical row id=%u frame %d, icon id=%d frame %d\n", screen, screenFrame,
                     p.characterId, rowFrame, iconId, iconFrame);

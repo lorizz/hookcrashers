@@ -471,7 +471,7 @@ bool PatchSaveAndRosterConstants() {
     bool ok = ApplyVerified(set);
     StridePatch::Layout stride;
     stride.stride = static_cast<std::uint32_t>(registry.RecordSize());
-    stride.sanitizeEnd = static_cast<std::uint32_t>(keybindsOffset + 1);
+    stride.sanitizeEnd = static_cast<std::uint32_t>(registry.RecordsEnd() + 1);
     stride.firstWorkshopIndex = static_cast<std::uint32_t>(registry.FreshBaseCount());
     ok = ok && StridePatch::Apply(stride);
     Core::Logger::Info("PatchSaveAndRosterConstants result=%d", ok ? 1 : 0);

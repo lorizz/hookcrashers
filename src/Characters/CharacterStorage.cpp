@@ -75,7 +75,7 @@ void TrackOffset(int port, std::uint32_t offset) {
     if (port < 0 || port > 3) return;
     const Registry& registry = Registry::Instance();
     const std::uint32_t stride = static_cast<std::uint32_t>(registry.RecordSize());
-    const std::uint32_t end = static_cast<std::uint32_t>(registry.KeybindsOffset());
+    const std::uint32_t end = static_cast<std::uint32_t>(registry.RecordsEnd());
     if (offset >= NativeDB::kGlobalDataSize && offset < end) {
         g_currentRecord[port] = static_cast<int>((offset - NativeDB::kGlobalDataSize) / stride);
     }

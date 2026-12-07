@@ -1,9 +1,11 @@
 # Critical Stat
 
-A fifth character stat, **Critical**, on the level-up screen.
+A fifth character stat, **Critical**, on the level-up screen. The screen keeps
+its four row slots and scrolls: moving down from Agility shows Magic to
+Critical, moving up from Magic shows Strength again.
 
 - **Crit rate:** 1.6% per point (25 points = 40%).
-- **Crit damage:** ×2, +12.5% every 3 points, up to ×3 (8 red bars on the row).
+- **Crit damage:** ×2, +12.5% every 3 points, up to ×3.
 - The vanilla weapon critical hit is replaced.
 - Stat points go up to 125 (5 × 25): +2 per level up to level 24, then +1.
 - Saved in each character record (`critical`, 1 byte after `agility`).

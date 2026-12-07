@@ -378,12 +378,6 @@ bool PatchStatScreenCode(M& m) {
            Check(m, m.Insert("f_StatScreen", kHighlightMove, 2, 0, kCriticalTexts), "texts down");
 }
 
-// Layout: five rows where there were four, a new row with red particle
-// markers on every second segment and the weapons' critical skull icon.
-struct Layout {
-    double firstRowY = -150, rowSpacing = 77;
-};
-
 // Graphics: mods/CriticalStat/graphics/critical_stat.swf (editable in JPEXS or Animate).
 inline const char* kGraphics = "critical_stat.swf";
 
@@ -445,79 +439,191 @@ bool AddCriticalMarkers(M& m, std::uint16_t screen, double magicY, const HookCra
     return true;
 }
 
+// The screen keeps its four row slots: the rows are laid out as in the game
+// with Critical as a fifth row below Agility, and the code shows four of them
+// (1-4 or 2-5), scrolling when the cursor leaves the window.
+//
+// Every icon and marker of a row gets the name hc_row<r>_<k> so the code can
+// move it with its row.
+struct StatRows {
+    double slotY[4] = {};   // y of the four visible rows
+    double baseY[5] = {};   // y of each row as laid out
+};
+
+// f_HCStatMove(c, d, v): c._y = (its laid-out y) + d; c._visible = v.
+// f_HCStatRow(z, r, d, v): the same for row r of screen z and its items.
+inline const char* kScrollHelpers = R"(
+DefineFunction2 f_HCStatMove(c@r1, d@r2, v@r3) regs=4 flags=0x2A
+    Push r1, 'hcy'
+    GetMember
+    Push undefined
+    Equals2
+    Not
+    If has
+    Push r1, 'hcy', r1, '_y'
+    GetMember
+    SetMember
+has:
+    Push r1, '_y', r1, 'hcy'
+    GetMember
+    Push r2
+    Add2
+    SetMember
+    Push r1, '_visible', r3
+    SetMember
+EndFunction
+DefineFunction2 f_HCStatRow(z@r1, r@r2, d@r3, v@r4) regs=7 flags=0x2A
+    Push r4, r3, r1, 'stat', r2
+    Add2
+    GetMember
+    Push 3, 'f_HCStatMove'
+    CallFunction
+    Pop
+    Push 0
+    StoreRegister r6
+    Pop
+next:
+    Push r1, 'hc_row', r2
+    Add2
+    Push '_'
+    Add2
+    Push r6
+    Add2
+    GetMember
+    StoreRegister r5
+    Pop
+    Push r5, undefined
+    Equals2
+    If end
+    Push r4, r3, r5, 3, 'f_HCStatMove'
+    CallFunction
+    Pop
+    Push r6
+    Increment
+    StoreRegister r6
+    Pop
+    Jump next
+end:
+EndFunction
+)";
+
+// f_HCStatRows(z): picks the window for z.pos (z.hcfirst: first row shown)
+// and puts the rows in their slots.
+inline std::string StatRowsFunction(const StatRows& rows) {
+    auto window = [&](int first) {
+        std::string code;
+        char line[160];
+        for (int r = 1; r <= 5; ++r) {
+            const bool visible = r >= first && r <= first + 3;
+            const double delta = visible ? rows.slotY[r - first] - rows.baseY[r - 1] : 0;
+            std::snprintf(line, sizeof(line), "    Push %s, %.2f, %d, r1, 4, 'f_HCStatRow'\n    CallFunction\n    Pop\n",
+                          visible ? "true" : "false", delta, r);
+            code += line;
+        }
+        return code;
+    };
+    return std::string(R"(
+DefineFunction2 f_HCStatRows(z@r1) regs=2 flags=0x2A
+    Push r1, 'pos'
+    GetMember
+    Push 4
+    Greater
+    If second
+    Push r1, 'pos'
+    GetMember
+    Push 2
+    Less2
+    If first
+    Push r1, 'hcfirst'
+    GetMember
+    Push 2
+    Equals2
+    If second
+first:
+    Push r1, 'hcfirst', 1
+    SetMember
+)") + window(1) + R"(    Jump done
+second:
+    Push r1, 'hcfirst', 2
+    SetMember
+)" + window(2) + R"(done:
+EndFunction
+)";
+}
+
+inline const char* kScrollInit = "Push r2, 'hcfirst', 1\nSetMember\nPush r2, 1, 'f_HCStatRows'\nCallFunction\nPop";
+inline const char* kScrollMove = "Push r2, 1, 'f_HCStatRows'\nCallFunction\nPop";
+
 template <class M>
-bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
+bool PatchStatScreenScroll(M& m, const StatRows& rows) {
+    return Check(m, m.Append("f_InitStatScreen", kScrollHelpers), "scroll helpers") &&
+           Check(m, m.Append("f_InitStatScreen", StatRowsFunction(rows).c_str()), "scroll function") &&
+           // Before each highlight move: the highlight then follows the moved row.
+           Check(m, m.Insert("f_InitStatScreen", kHighlightMove, 1, 0, kScrollInit), "scroll init") &&
+           Check(m, m.Insert("f_StatScreen", kHighlightMove, 1, 0, kScrollMove), "scroll up") &&
+           Check(m, m.Insert("f_StatScreen", kHighlightMove, 2, 0, kScrollMove), "scroll down");
+}
+
+template <class M>
+bool PatchStatScreenLayout(M& m, StatRows& out) {
     const char* rows[] = {"strength", "magic", "defense", "agility"};
     const char* names[] = {"strength", "magic", "defense", "agility", "highlight"};
     const std::uint16_t screen = m.FindSprite(names, 5);
     if (!Check(m, screen != 0, "stat screen sprite")) return false;
 
     HookCrashersPlacement row[4];
-    double oldY[4];
     for (int i = 0; i < 4; ++i) {
         if (!Check(m, m.FindPlacement(screen, rows[i], row[i]) >= 0 && row[i].hasMatrix, rows[i])) return false;
-        oldY[i] = row[i].matrix.translateY;
+        out.slotY[i] = out.baseY[i] = row[i].matrix.translateY;
     }
-    const double oldSpacing = (oldY[3] - oldY[0]) / 3;
-    const double scale = layout.rowSpacing / oldSpacing;
+    const double spacing = out.slotY[3] - out.slotY[2];
     const double rowX = row[3].matrix.translateX;
+    const double criticalY = out.slotY[3] + spacing;
+    out.baseY[4] = criticalY;
 
-    // Move every row element (rows, icons, magic markers): x between the
-    // stat icons and the right edge of the rows, near a row's y.
+    // The critical row (before the names: the markers are found unnamed): a copy of the row sprite with the magic row's
+    // particle markers, tinted red, on every second segment.
+    const std::uint16_t critRow = m.CloneSprite(row[3].characterId);
+    if (!Check(m, critRow != 0, "row clone")) return false;
+    if (!AddCriticalMarkers(m, screen, row[1].matrix.translateY, row[1].matrix, critRow)) return false;
+
+    // Name the icons and markers of each row (unnamed placements between the
+    // stat icons and the right end of the rows, nearest a row's y).
+    int items[5] = {};
     const int count = m.PlacementCount(screen);
     for (int i = 0; i < count; ++i) {
         HookCrashersPlacement p;
-        if (!m.GetPlacement(screen, i, p) || !p.hasMatrix || std::strcmp(p.name, "highlight") == 0) continue;
+        if (!m.GetPlacement(screen, i, p) || !p.hasMatrix || !p.characterId || p.name[0]) continue;
         const double x = p.matrix.translateX, y = p.matrix.translateY;
         if (x < rowX - 220 || x > rowX + 200) continue;
         int nearest = -1;
         for (int r = 0; r < 4; ++r) {
-            if (std::fabs(y - oldY[r]) < oldSpacing / 2 && (nearest < 0 || std::fabs(y - oldY[r]) < std::fabs(y - oldY[nearest]))) nearest = r;
+            if (std::fabs(y - out.slotY[r]) < spacing / 2 &&
+                (nearest < 0 || std::fabs(y - out.slotY[r]) < std::fabs(y - out.slotY[nearest]))) nearest = r;
         }
         if (nearest < 0) continue;
-        HookCrashersMatrix matrix = p.matrix;
-        matrix.translateY = layout.firstRowY + nearest * layout.rowSpacing + (y - oldY[nearest]) * scale;
-        if (std::strcmp(p.name, rows[nearest]) != 0) {
-            // Icons and markers shrink with the spacing; the rows keep their size.
-            matrix.scaleX *= scale;
-            matrix.scaleY *= scale;
-            matrix.translateX = x;
-        }
-        if (!Check(m, m.SetPlacementMatrix(screen, i, matrix), "move")) return false;
+        char name[32];
+        std::snprintf(name, sizeof(name), "hc_row%d_%d", nearest + 1, items[nearest]++);
+        if (!Check(m, m.SetPlacementName(screen, i, name), "row item name")) return false;
     }
-    HookCrashersPlacement highlight;
-    const int highlightIndex = m.FindPlacement(screen, "highlight", highlight);
-    if (!Check(m, highlightIndex >= 0, "highlight")) return false;
-    highlight.matrix.scaleY *= scale;
-    highlight.matrix.translateY = layout.firstRowY;
-    if (!Check(m, m.SetPlacementMatrix(screen, highlightIndex, highlight.matrix), "highlight scale")) return false;
-
-    // The critical row: a copy of the row sprite with the magic row's
-    // particle markers, tinted red, on every second segment.
-    const std::uint16_t rowSprite = row[3].characterId;
-    const std::uint16_t critRow = m.CloneSprite(rowSprite);
-    if (!Check(m, critRow != 0, "row clone")) return false;
-    HookCrashersPlacement magic;
-    if (!Check(m, m.FindPlacement(screen, "magic", magic) >= 0, "magic row")) return false;
-    if (!AddCriticalMarkers(m, screen, magic.matrix.translateY, magic.matrix, critRow)) return false;
 
     const std::uint16_t iconShape = m.Import(kGraphics, "CritIcon");
     if (!Check(m, iconShape != 0, "icon graphic")) return false;
 
-    const double y = layout.firstRowY + 4 * layout.rowSpacing;
     HookCrashersPlacement critical;
     critical.characterId = critRow;
     critical.hasMatrix = 1;
     critical.matrix = row[3].matrix;
-    critical.matrix.translateY = y;
+    critical.matrix.translateY = criticalY;
     std::memcpy(critical.name, "critical", sizeof("critical"));
     const std::uint16_t rowDepth = m.AddPlacement(screen, 1, critical);
     HookCrashersPlacement iconPlacement;
     iconPlacement.characterId = iconShape;
     iconPlacement.hasMatrix = 1;
-    iconPlacement.matrix.scaleX = iconPlacement.matrix.scaleY = 0.92 * scale;
+    iconPlacement.matrix.scaleX = iconPlacement.matrix.scaleY = 0.92;
     iconPlacement.matrix.translateX = rowX - 150;
-    iconPlacement.matrix.translateY = y;
+    iconPlacement.matrix.translateY = criticalY;
+    std::memcpy(iconPlacement.name, "hc_row5_0", sizeof("hc_row5_0"));
     const std::uint16_t iconDepth = m.AddPlacement(screen, 1, iconPlacement);
     if (!Check(m, rowDepth && iconDepth, "critical row")) return false;
     // Frame 2 ("blank") removes every object of the screen.
@@ -529,7 +635,8 @@ bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
 
 template <class M>
 bool PatchMap(M& m) {
-    return PatchStatScreenCode(m) && PatchStatScreenLayout(m);
+    StatRows rows;
+    return PatchStatScreenCode(m) && PatchStatScreenLayout(m, rows) && PatchStatScreenScroll(m, rows);
 }
 
 } // namespace CriticalStat
