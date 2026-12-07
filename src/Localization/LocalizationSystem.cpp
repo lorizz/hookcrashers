@@ -7,6 +7,7 @@
 #include "../Core/Memory.h"
 #include "../NativeDB/Classes.h"
 #include "../NativeDB/Natives.h"
+#include "../Network/LobbyGameMode.h"
 
 #include <windows.h>
 #include <detours.h>
@@ -181,6 +182,14 @@ bool HandleExpandedCharacterUnlock(std::uint32_t functionId,
     const std::uint32_t playerIndex = readInteger(args[0]);
     const std::uint32_t characterId = readInteger(args[1]);
     if (playerIndex >= 4) {
+        return false;
+    }
+    if (Network::IsHiddenInClassic(characterId)) {
+        Network::LobbyGameMode mode;
+        if (Network::ReadLocalLobbyGameMode(mode) && mode == Network::LobbyGameMode::Classic) {
+            SetBooleanResult(result, false);
+            return true;
+        }
         return false;
     }
     const auto& registry = Characters::Registry::Instance();

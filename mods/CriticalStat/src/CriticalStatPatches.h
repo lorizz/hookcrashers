@@ -736,10 +736,12 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
         a.characterId = arrow;
         a.hasMatrix = 1;
         a.matrix.scaleX = a.matrix.scaleY = 0;
-        a.matrix.rotate0 = up ? 0.34 : -0.34;  // local left -> up / down
-        a.matrix.rotate1 = 0.57;
+        a.matrix.rotate0 = up ? 0.29 : -0.29;  // local left -> up / down
+        a.matrix.rotate1 = 0.485;
         a.matrix.translateX = arrowX;
-        a.matrix.translateY = up ? out.slotY[0] - spacing * 0.52 : out.slotY[3] + spacing * 0.52;
+        // Just past the bars, clear of the screen border (classic draws its
+        // ornaments over the bottom of the stat screen).
+        a.matrix.translateY = up ? out.slotY[0] - spacing * 0.42 : out.slotY[3] + spacing * 0.42;
         std::memcpy(a.name, up ? "hc_up" : "hc_down", up ? sizeof("hc_up") : sizeof("hc_down"));
         arrowDepth[up] = m.AddPlacement(screen, 1, a);
         if (!Check(m, arrowDepth[up] != 0, "arrow")) return false;
