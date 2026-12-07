@@ -247,6 +247,16 @@ HOOKCRASHERS_API bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrashersMovi
     int frame, std::uint16_t depth);
 HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* movie,
     const HookCrashersPolygon* polygons, int count, std::uint16_t beforeId);
+// Imports `symbol` (a linkage name, or "#<id>") from mods/<mod>/graphics/<file>,
+// an uncompressed SWF, with everything it uses; returns its new id (0 on error).
+// Definitions go before `beforeId` (0: before the first frame); `exportAs`
+// (optional) gives the new symbol a linkage name in the game movie.
+HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieImport(HookCrashersMovie* movie, const char* file,
+                                                                  const char* symbol, std::uint16_t beforeId,
+                                                                  const char* exportAs);
+HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* movie, int frames,
+                                                                        std::uint16_t beforeId);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieAddFrames(HookCrashersMovie* movie, std::uint16_t sprite, int count);
 }
 
 namespace HookCrashers {
@@ -409,6 +419,14 @@ public:
     std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count, std::uint16_t beforeId = 0) const {
         return HookCrashers_MovieAddShape(m_movie, polygons, count, beforeId);
     }
+    std::uint16_t Import(const char* file, const char* symbol, std::uint16_t beforeId = 0,
+                         const char* exportAs = nullptr) const {
+        return HookCrashers_MovieImport(m_movie, file, symbol, beforeId, exportAs);
+    }
+    std::uint16_t CreateSprite(int frames, std::uint16_t beforeId = 0) const {
+        return HookCrashers_MovieCreateSprite(m_movie, frames, beforeId);
+    }
+    bool AddFrames(std::uint16_t sprite, int count) const { return HookCrashers_MovieAddFrames(m_movie, sprite, count); }
 
 private:
     HookCrashersMovie* m_movie;

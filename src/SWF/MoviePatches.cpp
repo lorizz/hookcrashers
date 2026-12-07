@@ -1,6 +1,7 @@
 #include "MoviePatches.h"
 
 #include "Edit/MovieOps.h"
+#include "Edit/SwfImport.h"
 #include "Edit/SwfMovie.h"
 #include "../Core/Logger.h"
 #include "../Core/ModLoader.h"
@@ -9,6 +10,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <map>
+#include <memory>
 #include <mutex>
 
 using HookCrashersMoviePatch = bool(__stdcall*)(HookCrashersMovie* movie, void* userData);
@@ -17,6 +20,8 @@ struct HookCrashersMovie {
     HookCrashers::SWF::Edit::Movie movie;
     std::string name;
     std::string error;
+    std::string modDirectory;                                           // of the running patch
+    std::map<std::string, HookCrashers::SWF::Edit::ImportMap> imported; // per library file
 };
 
 namespace HookCrashers::SWF::MoviePatches {
@@ -27,6 +32,7 @@ struct Registration {
     HookCrashersMoviePatch patch = nullptr;
     void* userData = nullptr;
     std::string owner;
+    std::string directory; // mod folder, for graphics/
 };
 
 std::mutex g_mutex;
@@ -110,7 +116,9 @@ bool Apply(SWFScene* scene, const std::string& path, std::vector<std::unique_ptr
     int applied = 0;
     for (const Registration& r : patches) {
         const Edit::Movie before = handle.movie;
+        const auto importedBefore = handle.imported;
         handle.error.clear();
+        handle.modDirectory = r.directory;
         bool ok = false;
         try {
             ok = r.patch(&handle, r.userData);
@@ -122,6 +130,7 @@ bool Apply(SWFScene* scene, const std::string& path, std::vector<std::unique_ptr
             Core::Logger::Info("Movie API: patch of '%s' by %s applied", name.c_str(), r.owner.c_str());
         } else {
             handle.movie = before;
+            handle.imported = importedBefore;
             Core::Logger::Error("Movie API: patch of '%s' by %s failed, its edits were discarded: %s", name.c_str(),
                                 r.owner.c_str(), handle.error.empty() ? "callback returned false" : handle.error.c_str());
         }
@@ -156,6 +165,9 @@ using HookCrashers::SWF::MoviePatches::Fail;
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieAddPlacement=_HookCrashers_MovieAddPlacement@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieRemoveAtFrame=_HookCrashers_MovieRemoveAtFrame@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieAddShape=_HookCrashers_MovieAddShape@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieImport=_HookCrashers_MovieImport@20")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieCreateSprite=_HookCrashers_MovieCreateSprite@12")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieAddFrames=_HookCrashers_MovieAddFrames@12")
 
 extern "C" {
 
@@ -167,6 +179,7 @@ bool __stdcall HookCrashers_RegisterMoviePatch(const char* movie, HookCrashersMo
     r.patch = patch;
     r.userData = userData;
     r.owner = HookCrashers::Core::ModLoader::CurrentModName();
+    r.directory = HookCrashers::Core::ModLoader::CurrentNativeModDirectory();
     if (r.owner.empty()) r.owner = "<unknown mod>";
     HookCrashers::Core::Logger::Info("Movie API: %s registered a patch for '%s'", r.owner.c_str(), r.movie.c_str());
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -294,6 +307,69 @@ std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* m, const H
     const std::uint16_t id = Ops::AddShape(m->movie, list, beforeId);
     if (!id) m->error = "could not add the shape";
     return id;
+}
+
+std::uint16_t __stdcall HookCrashers_MovieImport(HookCrashersMovie* m, const char* file, const char* symbol,
+                                                std::uint16_t beforeId, const char* exportAs) {
+    using HookCrashers::SWF::Edit::Library;
+    if (!m) return 0;
+    if (!file || !*file || !symbol || !*symbol) {
+        Fail(m, "missing argument");
+        return 0;
+    }
+    const std::string name = file;
+    if (name.find("..") != std::string::npos || name.find(':') != std::string::npos || name[0] == '/' || name[0] == '\\') {
+        Fail(m, "graphics file must be a path inside the mod's graphics folder: " + name);
+        return 0;
+    }
+    if (m->modDirectory.empty()) {
+        Fail(m, "only native mods registered during HookCrashersModInit can import graphics");
+        return 0;
+    }
+    const std::string path = m->modDirectory + "\\graphics\\" + name;
+
+    // Libraries are read once per game session.
+    static std::mutex cacheMutex;
+    static std::map<std::string, std::shared_ptr<Library>> cache;
+    std::shared_ptr<Library> library;
+    {
+        std::lock_guard<std::mutex> lock(cacheMutex);
+        auto it = cache.find(path);
+        if (it == cache.end()) {
+            auto loaded = std::make_shared<Library>();
+            std::string error;
+            if (!loaded->LoadFile(path, error)) {
+                Fail(m, error);
+                return 0;
+            }
+            it = cache.emplace(path, loaded).first;
+        }
+        library = it->second;
+    }
+    const std::uint16_t id = library->Find(symbol);
+    if (!id) {
+        std::string names;
+        for (const std::string& n : library->Symbols()) names += (names.empty() ? "" : ", ") + n;
+        Fail(m, std::string("symbol '") + symbol + "' not found in " + name + " (linkage names: " +
+                    (names.empty() ? "none" : names) + "; use #<id> for unnamed symbols)");
+        return 0;
+    }
+    const std::uint16_t newId = HookCrashers::SWF::Edit::ImportSymbol(m->movie, *library, id, m->imported[path], beforeId,
+                                                                      exportAs ? exportAs : "", m->error);
+    if (!newId) m->error = name + " '" + symbol + "': " + m->error;
+    return newId;
+}
+
+std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* m, int frames, std::uint16_t beforeId) {
+    if (!m) return 0;
+    const std::uint16_t id = m->movie.CreateSprite(frames, beforeId);
+    if (!id) Fail(m, "cannot create a sprite with " + std::to_string(frames) + " frame(s)");
+    return id;
+}
+
+bool __stdcall HookCrashers_MovieAddFrames(HookCrashersMovie* m, std::uint16_t sprite, int count) {
+    if (!m) return false;
+    return m->movie.AddFrames(sprite, count) || Fail(m, "cannot add frames to sprite " + std::to_string(sprite));
 }
 
 } // extern "C"

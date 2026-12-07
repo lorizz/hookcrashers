@@ -114,6 +114,7 @@ jobs:
           New-Item -ItemType Directory -Force criticalstat-package/CriticalStat | Out-Null
           Copy-Item criticalstat-build/bin/CriticalStat.asi criticalstat-package/CriticalStat/
           Copy-Item mods/CriticalStat/manifest.yaml,mods/CriticalStat/localizations.json criticalstat-package/CriticalStat/
+          Copy-Item mods/CriticalStat/graphics criticalstat-package/CriticalStat/graphics -Recurse
           Compress-Archive -Path criticalstat-package/CriticalStat -DestinationPath CriticalStat-mod.zip -Force
 
       - name: Upload ASI artifact

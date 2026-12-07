@@ -206,9 +206,10 @@ std::uint16_t DefinedId(const Tag& tag) {
 
 bool IsDefinition(std::uint16_t code) {
     switch (code) {
-    case 2: case 6: case 7: case 10: case 11: case 13: case 14: case 17: case 18: case 19:
-    case 20: case 21: case 22: case 32: case 33: case 34: case 35: case 36: case 37: case 39:
-    case 46: case 48: case 60: case 75: case 83: case 84: case 87: case 90: case 91:
+    case 2: case 6: case 7: case 10: case 11: case 14: case 20: case 21: case 22: case 32: case 33:
+    case 34: case 35: case 36: case 37: case 39: case 46: case 48: case 60: case 75: case 83: case 84:
+    case 87: case 90: case 91:
+    case 148: // the game's own texture definition
         return true;
     default:
         return false;
@@ -359,6 +360,36 @@ std::uint16_t Movie::CloneSprite(std::uint16_t id) {
         return newId;
     }
     return 0;
+}
+
+std::uint16_t Movie::CreateSprite(int frames, std::uint16_t beforeId) {
+    if (frames < 1 || frames > 0xFFFF) return 0;
+    const std::uint16_t id = AllocateId();
+    if (!id) return 0;
+    Tag sprite;
+    sprite.code = TagDefineSprite;
+    sprite.payload = {static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(id >> 8), static_cast<std::uint8_t>(frames),
+                      static_cast<std::uint8_t>(frames >> 8)};
+    Tag showFrame;
+    showFrame.code = TagShowFrame;
+    sprite.children.assign(static_cast<std::size_t>(frames), showFrame);
+    sprite.children.push_back(Tag{});
+    return AddDefinition(std::move(sprite), beforeId) ? id : 0;
+}
+
+bool Movie::AddFrames(std::uint16_t spriteId, int count) {
+    Tag* sprite = spriteId ? FindSprite(spriteId) : nullptr;
+    if (!sprite || count < 1 || sprite->payload.size() < 4) return false;
+    const int frames = U16(sprite->payload.data() + 2) + count;
+    if (frames > 0xFFFF) return false;
+    auto end = sprite->children.end();
+    if (!sprite->children.empty() && sprite->children.back().code == TagEnd) --end;
+    Tag showFrame;
+    showFrame.code = TagShowFrame;
+    sprite->children.insert(end, static_cast<std::size_t>(count), showFrame);
+    sprite->payload[2] = static_cast<std::uint8_t>(frames);
+    sprite->payload[3] = static_cast<std::uint8_t>(frames >> 8);
+    return true;
 }
 
 std::vector<Tag>* Movie::Timeline(std::uint16_t spriteId) {

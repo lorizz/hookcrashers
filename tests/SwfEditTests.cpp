@@ -1,8 +1,13 @@
-// clang++ -std=c++17 -Wall -Isrc tests/SwfEditTests.cpp src/SWF/Edit/As2Code.cpp src/SWF/Edit/SwfMovie.cpp src/SWF/Edit/As2Assembler.cpp src/SWF/Edit/MovieOps.cpp
+// clang++ -std=c++17 -Wall -Isrc tests/SwfEditTests.cpp src/SWF/Edit/*.cpp
 // Optional: HC_TEST_SWF_DIR=<folder with the game's movie_*.cok6.swf dumps> (never in CI).
 #include "SWF/Edit/As2Assembler.h"
 #include "SWF/Edit/As2Code.h"
+#include "SWF/Edit/SwfImport.h"
 #include "SWF/Edit/SwfMovie.h"
+#include "SWF/Edit/MovieOps.h"
+
+#include <algorithm>
+#include <map>
 
 #include <cstdio>
 #include <cstdlib>
@@ -37,6 +42,146 @@ As2::Code Assemble(const std::string& text) {
     Check(ok, "assembles");
     code.actions.push_back(As2::MakeAction(As2::End));
     return code;
+}
+
+
+// --- Graphics import ------------------------------------------------------------
+
+void PutTag(Bytes& out, std::uint16_t code, const Bytes& body) {
+    const std::uint16_t header = static_cast<std::uint16_t>((code << 6) | 0x3F);
+    out.push_back(static_cast<std::uint8_t>(header));
+    out.push_back(static_cast<std::uint8_t>(header >> 8));
+    for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(body.size() >> (8 * i)));
+    out.insert(out.end(), body.begin(), body.end());
+}
+
+// FWS with a zero-size stage and the given tags (End added).
+Bytes MakeSwf(const std::vector<std::pair<std::uint16_t, Bytes>>& tags) {
+    Bytes swf = {'F', 'W', 'S', 8, 0, 0, 0, 0, 0x00, 0, 30, 1, 0};
+    for (const auto& tag : tags) PutTag(swf, tag.first, tag.second);
+    PutTag(swf, 0, {});
+    for (int i = 0; i < 4; ++i) swf[4 + i] = static_cast<std::uint8_t>(swf.size() >> (8 * i));
+    return swf;
+}
+
+Bytes Sprite(std::uint16_t id, const Bytes& timeline, int frames) {
+    Bytes body = {static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(id >> 8), static_cast<std::uint8_t>(frames), 0};
+    body.insert(body.end(), timeline.begin(), timeline.end());
+    return body;
+}
+
+std::uint16_t U16At(const Bytes& p, std::size_t at) { return static_cast<std::uint16_t>(p[at] | (p[at + 1] << 8)); }
+
+void ImportTests() {
+    // Library: bitmap 5, shape 7 filled with bitmap 5, sprite 9 placing 7 in two frames, a scaling grid for 9.
+    const Bytes bitmap = {5, 0, 5, 1, 0, 1, 0, 0x78, 0x9C, 0x63, 0, 0, 0, 1, 0, 1};
+    const Bytes shape = {7, 0, 0x00, 0x01, 0x41, 5, 0, 0x00, 0x00, 0x10, 0x00};
+    Bytes timeline;
+    PutTag(timeline, 26, {0x02, 1, 0, 7, 0});
+    PutTag(timeline, 1, {});
+    PutTag(timeline, 26, {0x02, 2, 0, 7, 0});
+    PutTag(timeline, 1, {});
+    PutTag(timeline, 0, {});
+    Bytes exports = {1, 0, 9, 0};
+    for (char c : std::string("Thing")) exports.push_back(static_cast<std::uint8_t>(c));
+    exports.push_back(0);
+    const Bytes libraryBytes = MakeSwf({{20, bitmap}, {32, shape}, {39, Sprite(9, timeline, 2)}, {78, {9, 0, 0x00}}, {56, exports}, {1, {}}});
+    Edit::Library library;
+    std::string error;
+    Check(library.Load(libraryBytes.data(), libraryBytes.size(), error), "library loads: " + error);
+    Check(library.Find("Thing") == 9 && library.Find("#7") == 7 && library.Find("Missing") == 0, "library symbols");
+    Bytes compressed = libraryBytes;
+    compressed[0] = 'C';
+    Edit::Library rejected;
+    Check(!rejected.Load(compressed.data(), compressed.size(), error) && error.find("uncompressed") != std::string::npos,
+          "compressed library rejected");
+
+    Edit::Polygon square;
+    square.points = {0, 0, 10, 0, 10, 10, 0, 10};
+    const Bytes targetBytes = MakeSwf({{32, Edit::BuildShape(1, {square})}, {1, {}}});
+    Edit::Movie target;
+    Check(target.Parse(targetBytes.data(), targetBytes.size(), error), "target parses");
+    Edit::ImportMap imported;
+    const std::uint16_t thing = Edit::ImportSymbol(target, library, 9, imported, 0, "HCThing", error);
+    Check(thing != 0, "sprite imported: " + error);
+    Check(imported.size() == 3 && imported.at(9) == thing, "dependencies imported");
+    const std::uint16_t newBitmap = imported.at(5), newShape = imported.at(7);
+    Check(newBitmap > 1 && newShape > 1 && newBitmap != newShape && thing != newShape, "fresh ids");
+    Check(U16At(target.FindDefinition(newShape)->payload, 5) == newBitmap, "bitmap fill remapped");
+    const Edit::Tag* sprite = target.FindSprite(thing);
+    Check(sprite && U16At(sprite->children[0].payload, 3) == newShape && U16At(sprite->children[2].payload, 3) == newShape,
+          "placements remapped");
+    Check(target.FrameCount(thing) == 2, "frames kept");
+    // Definition order: bitmap, shape, sprite, scaling grid, export, before the first frame.
+    std::vector<std::uint16_t> codes;
+    for (const Edit::Tag& tag : target.tags) codes.push_back(tag.code);
+    Check((codes == std::vector<std::uint16_t>{32, 20, 32, 39, 78, 56, 1, 0}), "definition order");
+    Check(U16At(target.tags[4].payload, 0) == thing && U16At(target.tags[5].payload, 2) == thing, "grid and export ids");
+    Check(Edit::ImportSymbol(target, library, 9, imported, 0, "", error) == thing && target.tags.size() == 8,
+          "second import reuses the symbol");
+
+    const std::uint16_t empty = target.CreateSprite(3);
+    Check(empty && target.FrameCount(empty) == 3, "sprite created");
+    Check(target.AddFrames(empty, 2) && target.FrameCount(empty) == 5, "frames added");
+    Edit::Placement place;
+    place.characterId = newShape;
+    Check(target.AddPlacement(empty, 5, place), "placement in a new frame");
+    Check(!target.AddFrames(0, 1), "root frames refused");
+    const Bytes out = target.Serialize();
+    Edit::Movie again;
+    Check(again.Parse(out.data(), out.size(), error) && again.FrameCount(empty) == 5, "import serializes");
+
+    // A shape tween is refused with a clear message.
+    Bytes morphExports = {1, 0, 3, 0, 'M', 0};
+    const Bytes morphLibrary = MakeSwf({{46, {3, 0, 0, 0}}, {56, morphExports}});
+    Edit::Library morph;
+    Check(morph.Load(morphLibrary.data(), morphLibrary.size(), error), "morph library loads");
+    Edit::ImportMap none;
+    Check(!Edit::ImportSymbol(target, morph, 3, none, 0, "", error) && error.find("morph") != std::string::npos,
+          "morph shapes refused");
+}
+
+void RealImports(const char* dir) {
+    // Every sprite of every game movie imported into another one: the shape,
+    // text and sprite readers must understand all of the game's graphics.
+    DIR* d = opendir(dir);
+    Check(d != nullptr, "dump folder opens");
+    std::vector<std::string> names;
+    while (dirent* e = readdir(d)) {
+        const std::string name = e->d_name;
+        if (name.rfind("movie_", 0) == 0 && name.size() > 4 && name.substr(name.size() - 4) == ".swf") names.push_back(name);
+    }
+    closedir(d);
+    const Bytes mainBytes = ReadFile(std::string(dir) + "/movie_main.cok6.swf");
+    const Bytes mapBytes = ReadFile(std::string(dir) + "/movie_map_new.cok6.swf");
+    int sprites = 0, definitions = 0;
+    std::map<std::string, int> refused;
+    for (const std::string& name : names) {
+        const Bytes libraryBytes = ReadFile(std::string(dir) + "/" + name);
+        Edit::Library library;
+        std::string error;
+        Check(library.Load(libraryBytes.data(), libraryBytes.size(), error), name + " as library: " + error);
+        const Bytes& targetBytes = name == "movie_main.cok6.swf" ? mapBytes : mainBytes;
+        Edit::Movie target;
+        Check(target.Parse(targetBytes.data(), targetBytes.size(), error), "target parses");
+        Edit::ImportMap imported;
+        for (const Edit::Tag& tag : library.movie.tags) {
+            if (tag.code != Edit::TagDefineSprite) continue;
+            const std::uint16_t id = U16At(tag.payload, 0);
+            if (Edit::ImportSymbol(target, library, id, imported, 0, "", error)) {
+                ++sprites;
+            } else {
+                Check(error.rfind("unsupported", 0) == 0, name + " sprite " + std::to_string(id) + ": " + error);
+                ++refused[error];
+            }
+        }
+        definitions += static_cast<int>(imported.size());
+        const Bytes out = target.Serialize();
+        Edit::Movie again;
+        Check(again.Parse(out.data(), out.size(), error), name + " imports re-parse: " + error);
+    }
+    std::printf("real imports: %d sprites, %d definitions from %zu movies\n", sprites, definitions, names.size());
+    for (const auto& r : refused) std::printf("  refused %d: %s\n", r.second, r.first.c_str());
 }
 
 void RealMovies(const char* dir) {
@@ -165,7 +310,11 @@ int main() {
           std::abs(parsed.matrix.translateY + 129.6) < 0.01 && std::abs(parsed.matrix.scaleX - 0.85) < 0.0001,
           "placement round trip");
 
-    if (const char* dir = std::getenv("HC_TEST_SWF_DIR")) RealMovies(dir);
+    ImportTests();
+    if (const char* dir = std::getenv("HC_TEST_SWF_DIR")) {
+        RealMovies(dir);
+        RealImports(dir);
+    }
     std::printf("PASS swf edit (%d checks)\n", g_checks);
     return 0;
 }

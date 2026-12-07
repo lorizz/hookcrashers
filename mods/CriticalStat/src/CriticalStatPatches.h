@@ -383,18 +383,8 @@ struct Layout {
     double firstRowY = -150, rowSpacing = 77;
 };
 
-inline std::vector<float> Rect(float x0, float y0, float x1, float y1) { return {x0, y0, x1, y0, x1, y1, x0, y1}; }
-
-inline std::vector<float> Star(float cx, float cy, float outer, float inner, int tips) {
-    std::vector<float> points;
-    for (int i = 0; i < tips * 2; ++i) {
-        const double angle = -3.14159265358979 / 2 + i * 3.14159265358979 / tips;
-        const double r = (i % 2) ? inner : outer;
-        points.push_back(static_cast<float>(cx + r * std::cos(angle)));
-        points.push_back(static_cast<float>(cy + r * std::sin(angle)));
-    }
-    return points;
-}
+// Graphics: mods/CriticalStat/graphics/critical_stat.swf (editable in JPEXS or Animate).
+inline const char* kGraphics = "critical_stat.swf";
 
 template <class M>
 bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
@@ -448,15 +438,8 @@ bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
     const std::uint16_t rowSprite = row[3].characterId;
     const std::uint16_t critRow = m.CloneSprite(rowSprite);
     if (!Check(m, critRow != 0, "row clone")) return false;
-    const std::vector<float> glowRing[] = {
-        Rect(-12.5f, -33.5f, 12.5f, -30.0f), Rect(-12.5f, 30.0f, 12.5f, 33.5f),
-        Rect(-12.5f, -30.0f, -9.0f, 30.0f), Rect(9.0f, -30.0f, 12.5f, 30.0f)};
-    const std::vector<float> glowTint = Rect(-9.0f, -30.0f, 9.0f, 30.0f);
-    HookCrashersPolygon glow[5];
-    for (int i = 0; i < 4; ++i) glow[i] = {glowRing[i].data(), 4, 0xFF2A1ADDu};
-    glow[4] = {glowTint.data(), 4, 0xFF20204Cu};
-    const std::uint16_t glowShape = m.AddShape(glow, 5, critRow);
-    if (!Check(m, glowShape != 0, "glow shape")) return false;
+    const std::uint16_t glowShape = m.Import(kGraphics, "CritSegmentGlow", critRow);
+    if (!Check(m, glowShape != 0, "glow graphic")) return false;
     for (int point = 3; point <= 24; point += 3) {
         char segment[8];
         std::snprintf(segment, sizeof(segment), "s%d", point);
@@ -470,12 +453,8 @@ bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
         if (!Check(m, m.AddPlacement(critRow, 1, g) != 0, "glow")) return false;
     }
 
-    // Icon: a red burst with a dark outline.
-    const std::vector<float> outline = Star(0, 0, 36, 17, 8), fill = Star(0, 0, 30, 13, 8), core = Star(0, 0, 9, 9, 8);
-    const HookCrashersPolygon icon[3] = {{outline.data(), 16, 0x000000FFu}, {fill.data(), 16, 0xE8281EFFu},
-                                         {core.data(), 16, 0xFFE08CFFu}};
-    const std::uint16_t iconShape = m.AddShape(icon, 3, screen);
-    if (!Check(m, iconShape != 0, "icon shape")) return false;
+    const std::uint16_t iconShape = m.Import(kGraphics, "CritIcon", screen);
+    if (!Check(m, iconShape != 0, "icon graphic")) return false;
 
     const double y = layout.firstRowY + 4 * layout.rowSpacing;
     HookCrashersPlacement critical;

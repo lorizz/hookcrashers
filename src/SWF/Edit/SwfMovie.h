@@ -76,6 +76,10 @@ public:
     bool AddDefinition(Tag definition, std::uint16_t beforeId = 0);
     // Copies a DefineSprite under a new id (inserted after the original).
     std::uint16_t CloneSprite(std::uint16_t id);
+    // New empty sprite with `frames` frames (inserted like AddDefinition).
+    std::uint16_t CreateSprite(int frames, std::uint16_t beforeId = 0);
+    // Appends `count` empty frames to a sprite (not the root timeline).
+    bool AddFrames(std::uint16_t spriteId, int count);
 
     // Placements in sprite `spriteId` (0 = root timeline).
     std::vector<Tag>* Timeline(std::uint16_t spriteId);

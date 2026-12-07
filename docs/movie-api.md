@@ -71,6 +71,53 @@ Engine notes: opcodes `0xA0`–`0xA3` are compact `Push` records and decode as
 `Push`; `0x70` (`Op70`) is a boolean not (`a <= b` compiles to
 `Greater`, `Op70`, `Not`, `If`).
 
+## Graphics from the mod folder
+
+Put your graphics in `mods/<YourMod>/graphics/` as SWF files made with Adobe
+Animate or JPEXS, and import them by linkage name:
+
+```text
+mods/MyMod/
+  manifest.yaml
+  MyMod.asi
+  graphics/
+    icons.swf        <- symbols "StarIcon", "Badge", ...
+```
+
+```cpp
+const std::uint16_t badge = m.Import("icons.swf", "Badge");          // new id in the game movie
+const std::uint16_t star  = m.Import("icons.swf", "StarIcon", 0, "HCStar"); // also linkage "HCStar"
+```
+
+`Import(file, symbol, beforeId = 0, exportAs = nullptr)` copies the symbol and
+everything it uses: shapes (solid, gradient and bitmap fills), sprites with all
+their frames, placements, frame labels and code, bitmaps, fonts, static and
+dynamic texts, sounds. Each symbol gets a free id of the game movie; importing
+it again (or another symbol that uses the same shape) reuses the copy.
+`symbol` is the linkage name (Animate: Library > Properties > Export for
+ActionScript; JPEXS: the export name) or `#<id>` for the character id in the file.
+With `exportAs` the copy gets a linkage name in the game movie, for
+`attachMovie`.
+
+Rules for the files:
+
+- **Uncompressed SWF** (Animate: Publish Settings, uncheck *Compress movie*;
+  JPEXS: save without compression). Compressed files are rejected with an error.
+- Not supported: buttons, shape tweens (morph shapes: convert them to frames)
+  and old JPEG bitmaps with shared tables (`DefineBits`).
+- Paths are relative to `graphics/` (subfolders are fine, `..` is not).
+- Files are read once per game session, when the first movie that imports
+  from them loads.
+
+| Call | What it does |
+|---|---|
+| `Import(file, symbol, beforeId, exportAs)` | Imports a symbol from `graphics/<file>`; returns its new id or 0. |
+| `CreateSprite(frames, beforeId)` | A new empty sprite (movie clip) with `frames` frames. |
+| `AddFrames(sprite, count)` | Appends empty frames to a sprite. |
+
+Typical use: import a shape, place it in a game sprite with `AddPlacement`,
+or build a new sprite with `CreateSprite` + `AddPlacement` on each frame.
+
 ## Sprites and shapes
 
 | Call | What it does |
@@ -81,6 +128,7 @@ Engine notes: opcodes `0xA0`–`0xA3` are compact `Push` records and decode as
 | `SetPlacementMatrix(sprite, index, matrix)` | Moves, scales or rotates a placement. |
 | `AddPlacement(sprite, frame, placement)` | Places a character on a free depth (returns it). |
 | `RemoveAtFrame(sprite, frame, depth)` | Removes a depth in a frame. |
-| `AddShape(polygons, count, beforeId)` | Adds a shape of solid-filled polygons (`0xRRGGBBAA`); returns its id. |
+| `AddShape(polygons, count, beforeId)` | Adds a shape of solid-filled polygons (`0xRRGGBBAA`) built in code; returns its id. Prefer `Import` for real artwork. |
 
-Coordinates are in pixels. `mods/CriticalStat` is a complete example.
+Coordinates are in pixels. `mods/CriticalStat` is a complete example: it imports
+`graphics/critical_stat.swf` (`CritSegmentGlow`, `CritIcon`) into the level-up screen.

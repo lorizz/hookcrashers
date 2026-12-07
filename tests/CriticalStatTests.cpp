@@ -2,6 +2,9 @@
 // Needs HC_TEST_SWF_DIR=<folder with movie_main.cok6.swf and movie_map_new.cok6.swf> (never in CI).
 #include "CriticalStatPatches.h"
 #include "SWF/Edit/MovieOps.h"
+#include "SWF/Edit/SwfImport.h"
+
+#include <map>
 
 #include <cstdio>
 #include <cstdlib>
@@ -90,6 +93,19 @@ struct EditMovie {
         }
         return Edit::AddShape(movie, list, before);
     }
+    std::map<std::string, Edit::Library> libraries;
+    std::map<std::string, Edit::ImportMap> imported;
+    std::uint16_t Import(const char* file, const char* symbol, std::uint16_t before = 0, const char* exportAs = nullptr) {
+        auto it = libraries.find(file);
+        if (it == libraries.end()) {
+            Edit::Library library;
+            if (!library.LoadFile(std::string("mods/CriticalStat/graphics/") + file, error)) return 0;
+            it = libraries.emplace(file, std::move(library)).first;
+        }
+        const std::uint16_t id = it->second.Find(symbol);
+        if (!id) { error = std::string("no symbol ") + symbol; return 0; }
+        return Edit::ImportSymbol(movie, it->second, id, imported[file], before, exportAs ? exportAs : "", error);
+    }
 };
 
 Bytes ReadFile(const std::string& path) {
@@ -160,6 +176,8 @@ int main() {
         const char* names[] = {"strength", "magic", "defense", "agility", "critical"};
         const std::uint16_t screen = again.FindSpriteWithInstances({names, names + 5});
         Check(screen != 0, "screen has the critical row");
+        Check(again.FindDefinition(m.imported["critical_stat.swf"].at(1)) != nullptr, "glow imported");
+        Check(again.FindDefinition(m.imported["critical_stat.swf"].at(2)) != nullptr, "icon imported");
         Edit::Placement p;
         for (const char* n : names) {
             Check(again.FindPlacement(screen, n, p), n);
