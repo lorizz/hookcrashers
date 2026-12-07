@@ -191,6 +191,16 @@
   <ItemGroup>
     <ClCompile Include="src\Characters\CurrentCharacterData.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="src\Characters\CurrentCharacterData.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\SWF\MoviePatches.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\SWF\MoviePatches.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\SWF\Edit\As2Code.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\SWF\Edit\As2Code.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\SWF\Edit\As2Assembler.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\SWF\Edit\As2Assembler.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\SWF\Edit\SwfMovie.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\SWF\Edit\SwfMovie.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\SWF\Edit\MovieOps.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\SWF\Edit\MovieOps.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="src\Characters\CharacterFields.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="src\Characters\CharacterFields.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="src\Characters\CharacterStorage.cpp"><Filter>Source Files</Filter></ClCompile>

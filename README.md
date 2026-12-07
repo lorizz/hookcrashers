@@ -269,6 +269,9 @@ Every `.asi` in the mod folder is loaded in filename order. Register characters
 in `DllMain` or `HookCrashersModInit` so their `characters/<id>/` assets are
 found. The C ABI covers version and logging, characters, prompts, menus and the
 [current character data API](docs/current-character-api.md).
+The [Movie API](docs/movie-api.md) edits game movies while they load
+(ActionScript functions, shapes, sprites, placements); see
+[`mods/CriticalStat`](mods/CriticalStat) for a complete mod.
 
 ## Multiplayer
 

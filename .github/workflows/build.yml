@@ -104,6 +104,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Packaged SDK example failed to link" }
           Compress-Archive -Path sdk-package/* -DestinationPath HookCrashers-SDK-Win32.zip -Force
 
+      - name: Build and package Critical Stat mod
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = (Resolve-Path .).Path
+          msbuild mods/CriticalStat/CriticalStat.vcxproj /m /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 "/p:HookCrashersLibPath=$root/Release/HookCrashers.lib" "/p:OutDir=$root/criticalstat-build/bin/" "/p:IntDir=$root/criticalstat-build/obj/"
+          if ($LASTEXITCODE -ne 0) { throw "Critical Stat mod failed to build" }
+          New-Item -ItemType Directory -Force criticalstat-package/CriticalStat | Out-Null
+          Copy-Item criticalstat-build/bin/CriticalStat.asi criticalstat-package/CriticalStat/
+          Copy-Item mods/CriticalStat/manifest.yaml,mods/CriticalStat/localizations.json criticalstat-package/CriticalStat/
+          Compress-Archive -Path criticalstat-package/CriticalStat -DestinationPath CriticalStat-mod.zip -Force
+
       - name: Upload ASI artifact
         uses: actions/upload-artifact@v4
         with:
@@ -114,6 +126,7 @@ jobs:
             dist/mods/**
             HookCrashers-v5-dropin.zip
             HookCrashers-SDK-Win32.zip
+            CriticalStat-mod.zip
           if-no-files-found: error
 
   publish-channel:
@@ -166,9 +179,9 @@ jobs:
           set -euo pipefail
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${HC_TAG}"
           mkdir -p upload
-          cp artifact/HookCrashers-v5-dropin.zip artifact/HookCrashers-SDK-Win32.zip \
+          cp artifact/HookCrashers-v5-dropin.zip artifact/HookCrashers-SDK-Win32.zip artifact/CriticalStat-mod.zip \
              artifact/dist/HookCrashers.asi artifact/dist/dinput8.dll upload/
-          (cd upload && sha256sum HookCrashers.asi dinput8.dll HookCrashers-v5-dropin.zip HookCrashers-SDK-Win32.zip > SHA256SUMS.txt)
+          (cd upload && sha256sum HookCrashers.asi dinput8.dll HookCrashers-v5-dropin.zip HookCrashers-SDK-Win32.zip CriticalStat-mod.zip > SHA256SUMS.txt)
           asset_sha="$(sha256sum upload/HookCrashers.asi | cut -d' ' -f1)"
 
           # Read by the in-game updater (src/Core/Version.h). Only builds from
@@ -223,6 +236,8 @@ jobs:
             while read -r hash file; do echo "| \`${file}\` | \`${hash}\` |"; done < upload/SHA256SUMS.txt
             echo
             echo "Native mod authors: **HookCrashers-SDK-Win32.zip** contains the headers, import library, examples and \`QUICKSTART-ASI.md\`."
+            echo
+            echo "Optional mod: **CriticalStat-mod.zip** adds the Critical stat. Extract it into the \`mods\` folder."
           } > release-notes.md
 
       - name: Publish release

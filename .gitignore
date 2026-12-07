@@ -27,3 +27,8 @@ HookCrashers/x64/
 *.exp
 *.vcxproj.user
 .vs/
+/criticalstat-build/
+/criticalstat-package/
+/CriticalStat-mod.zip
+mods/**/bin/
+mods/**/obj/

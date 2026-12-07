@@ -1,0 +1,297 @@
+#include "MoviePatches.h"
+
+#include "Edit/MovieOps.h"
+#include "Edit/SwfMovie.h"
+#include "../Core/Logger.h"
+#include "../Core/ModLoader.h"
+#include "../../sdk/include/HookCrashersMovieTypes.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <mutex>
+
+using HookCrashersMoviePatch = bool(__stdcall*)(HookCrashersMovie* movie, void* userData);
+
+struct HookCrashersMovie {
+    HookCrashers::SWF::Edit::Movie movie;
+    std::string name;
+    std::string error;
+};
+
+namespace HookCrashers::SWF::MoviePatches {
+namespace {
+
+struct Registration {
+    std::string movie;
+    HookCrashersMoviePatch patch = nullptr;
+    void* userData = nullptr;
+    std::string owner;
+};
+
+std::mutex g_mutex;
+std::vector<Registration> g_patches;
+
+std::string Lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+bool Fail(HookCrashersMovie* movie, const std::string& error) {
+    if (movie) movie->error = error;
+    return false;
+}
+
+Edit::Matrix ToMatrix(const HookCrashersMatrix& m) {
+    Edit::Matrix out;
+    out.scaleX = m.scaleX;
+    out.scaleY = m.scaleY;
+    out.rotate0 = m.rotate0;
+    out.rotate1 = m.rotate1;
+    out.translateX = m.translateX;
+    out.translateY = m.translateY;
+    return out;
+}
+
+void FromPlacement(const Edit::Placement& p, HookCrashersPlacement& out) {
+    out = HookCrashersPlacement {};
+    out.depth = p.depth;
+    out.characterId = p.characterId;
+    out.hasMatrix = p.hasMatrix ? 1 : 0;
+    out.move = (p.flags & 0x01) ? 1 : 0;
+    out.matrix.scaleX = p.matrix.scaleX;
+    out.matrix.scaleY = p.matrix.scaleY;
+    out.matrix.rotate0 = p.matrix.rotate0;
+    out.matrix.rotate1 = p.matrix.rotate1;
+    out.matrix.translateX = p.matrix.translateX;
+    out.matrix.translateY = p.matrix.translateY;
+    std::strncpy(out.name, p.name.c_str(), sizeof(out.name) - 1);
+}
+
+} // namespace
+
+bool HasPatches() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return !g_patches.empty();
+}
+
+std::string MovieName(const std::string& path) {
+    std::string name = Lower(path);
+    const std::size_t slash = name.find_last_of("/\\");
+    if (slash != std::string::npos) name = name.substr(slash + 1);
+    const std::size_t dot = name.find('.');
+    if (dot != std::string::npos) name = name.substr(0, dot);
+    return name;
+}
+
+bool Apply(SWFScene* scene, const std::string& path, std::vector<std::unique_ptr<std::vector<std::uint8_t>>>& owned) {
+    if (!scene || !scene->swfBuffer) return false;
+    const std::string name = MovieName(path);
+    std::vector<Registration> patches;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (const Registration& r : g_patches) {
+            if (r.movie == name) patches.push_back(r);
+        }
+    }
+    if (patches.empty()) return false;
+
+    const std::size_t length = Edit::Movie::MeasureLength(scene->swfBuffer, 256u * 1024u * 1024u);
+    HookCrashersMovie handle;
+    handle.name = name;
+    std::string error;
+    if (!length || !handle.movie.Parse(scene->swfBuffer, length, error)) {
+        Core::Logger::Error("Movie API: cannot parse movie '%s' (%s); %u patch(es) skipped", name.c_str(),
+                            length ? error.c_str() : "unsupported buffer", static_cast<unsigned>(patches.size()));
+        return false;
+    }
+    int applied = 0;
+    for (const Registration& r : patches) {
+        const Edit::Movie before = handle.movie;
+        handle.error.clear();
+        bool ok = false;
+        try {
+            ok = r.patch(&handle, r.userData);
+        } catch (...) {
+            handle.error = "exception in the patch callback";
+        }
+        if (ok) {
+            ++applied;
+            Core::Logger::Info("Movie API: patch of '%s' by %s applied", name.c_str(), r.owner.c_str());
+        } else {
+            handle.movie = before;
+            Core::Logger::Error("Movie API: patch of '%s' by %s failed, its edits were discarded: %s", name.c_str(),
+                                r.owner.c_str(), handle.error.empty() ? "callback returned false" : handle.error.c_str());
+        }
+    }
+    if (!applied) return false;
+    auto buffer = std::make_unique<std::vector<std::uint8_t>>(handle.movie.Serialize());
+    scene->swfBuffer = buffer->data();
+    owned.push_back(std::move(buffer));
+    return true;
+}
+
+} // namespace HookCrashers::SWF::MoviePatches
+
+namespace Ops = HookCrashers::SWF::Edit;
+using HookCrashers::SWF::MoviePatches::Fail;
+
+#pragma comment(linker, "/EXPORT:HookCrashers_RegisterMoviePatch=_HookCrashers_RegisterMoviePatch@12")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieName=_HookCrashers_MovieName@4")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieLastError=_HookCrashers_MovieLastError@4")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieInsertCode=_HookCrashers_MovieInsertCode@24")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieReplaceCode=_HookCrashers_MovieReplaceCode@28")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieReplaceBetween=_HookCrashers_MovieReplaceBetween@24")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieAppendCode=_HookCrashers_MovieAppendCode@12")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieLogFunction=_HookCrashers_MovieLogFunction@8")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieFindSprite=_HookCrashers_MovieFindSprite@12")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieCloneSprite=_HookCrashers_MovieCloneSprite@8")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieFrameCount=_HookCrashers_MovieFrameCount@8")
+#pragma comment(linker, "/EXPORT:HookCrashers_MoviePlacementCount=_HookCrashers_MoviePlacementCount@8")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieGetPlacement=_HookCrashers_MovieGetPlacement@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieFindPlacement=_HookCrashers_MovieFindPlacement@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieSetPlacementMatrix=_HookCrashers_MovieSetPlacementMatrix@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieAddPlacement=_HookCrashers_MovieAddPlacement@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieRemoveAtFrame=_HookCrashers_MovieRemoveAtFrame@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieAddShape=_HookCrashers_MovieAddShape@16")
+
+extern "C" {
+
+bool __stdcall HookCrashers_RegisterMoviePatch(const char* movie, HookCrashersMoviePatch patch, void* userData) {
+    using namespace HookCrashers::SWF::MoviePatches;
+    if (!movie || !*movie || !patch) return false;
+    Registration r;
+    r.movie = MovieName(movie);
+    r.patch = patch;
+    r.userData = userData;
+    r.owner = HookCrashers::Core::ModLoader::CurrentModName();
+    if (r.owner.empty()) r.owner = "<unknown mod>";
+    HookCrashers::Core::Logger::Info("Movie API: %s registered a patch for '%s'", r.owner.c_str(), r.movie.c_str());
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_patches.push_back(std::move(r));
+    return true;
+}
+
+const char* __stdcall HookCrashers_MovieName(HookCrashersMovie* movie) { return movie ? movie->name.c_str() : ""; }
+const char* __stdcall HookCrashers_MovieLastError(HookCrashersMovie* movie) { return movie ? movie->error.c_str() : ""; }
+
+bool __stdcall HookCrashers_MovieInsertCode(HookCrashersMovie* m, const char* function, const char* pattern, int occurrence,
+                                            int offset, const char* code) {
+    if (!m || !function || !code) return Fail(m, "missing argument");
+    return Ops::InsertCode(m->movie, function, pattern ? pattern : "", occurrence, offset, code, m->error);
+}
+
+bool __stdcall HookCrashers_MovieReplaceCode(HookCrashersMovie* m, const char* function, const char* pattern, int occurrence,
+                                             int offset, int count, const char* code) {
+    if (!m || !function || !pattern || !code) return Fail(m, "missing argument");
+    return Ops::ReplaceCode(m->movie, function, pattern, occurrence, offset, count, code, m->error);
+}
+
+bool __stdcall HookCrashers_MovieReplaceBetween(HookCrashersMovie* m, const char* function, const char* startPattern,
+                                                int occurrence, const char* endPattern, const char* code) {
+    if (!m || !function || !startPattern || !endPattern || !code) return Fail(m, "missing argument");
+    return Ops::ReplaceBetween(m->movie, function, startPattern, occurrence, endPattern, code, m->error);
+}
+
+bool __stdcall HookCrashers_MovieAppendCode(HookCrashersMovie* m, const char* besideFunction, const char* code) {
+    if (!m || !besideFunction || !code) return Fail(m, "missing argument");
+    return Ops::AppendCode(m->movie, besideFunction, code, m->error);
+}
+
+bool __stdcall HookCrashers_MovieLogFunction(HookCrashersMovie* m, const char* function) {
+    if (!m || !function) return Fail(m, "missing argument");
+    const auto lines = Ops::FunctionText(m->movie, function, m->error);
+    for (const std::string& line : lines) {
+        HookCrashers::Core::Logger::Info("Movie API: %s %s| %s", m->name.c_str(), function, line.c_str());
+    }
+    return !lines.empty();
+}
+
+std::uint16_t __stdcall HookCrashers_MovieFindSprite(HookCrashersMovie* m, const char* const* names, int count) {
+    if (!m || !names || count <= 0) return Fail(m, "missing argument"), 0;
+    std::vector<std::string> list;
+    for (int i = 0; i < count; ++i) list.push_back(names[i] ? names[i] : "");
+    const std::uint16_t id = m->movie.FindSpriteWithInstances(list);
+    if (!id) m->error = "no sprite places all the given instances";
+    return id;
+}
+
+std::uint16_t __stdcall HookCrashers_MovieCloneSprite(HookCrashersMovie* m, std::uint16_t spriteId) {
+    if (!m) return 0;
+    const std::uint16_t id = m->movie.CloneSprite(spriteId);
+    if (!id) m->error = "sprite " + std::to_string(spriteId) + " not found";
+    return id;
+}
+
+int __stdcall HookCrashers_MovieFrameCount(HookCrashersMovie* m, std::uint16_t spriteId) {
+    return m ? m->movie.FrameCount(spriteId) : -1;
+}
+
+int __stdcall HookCrashers_MoviePlacementCount(HookCrashersMovie* m, std::uint16_t spriteId) {
+    return m ? m->movie.PlacementCount(spriteId) : -1;
+}
+
+bool __stdcall HookCrashers_MovieGetPlacement(HookCrashersMovie* m, std::uint16_t spriteId, int index, HookCrashersPlacement* out) {
+    if (!m || !out) return Fail(m, "missing argument");
+    Ops::Placement p;
+    if (!m->movie.PlacementAt(spriteId, index, p)) return Fail(m, "placement not found");
+    HookCrashers::SWF::MoviePatches::FromPlacement(p, *out);
+    return true;
+}
+
+int __stdcall HookCrashers_MovieFindPlacement(HookCrashersMovie* m, std::uint16_t spriteId, const char* name,
+                                             HookCrashersPlacement* out) {
+    if (!m || !name) return Fail(m, "missing argument"), -1;
+    const int count = m->movie.PlacementCount(spriteId);
+    for (int i = 0; i < count; ++i) {
+        Ops::Placement p;
+        if (m->movie.PlacementAt(spriteId, i, p) && p.name == name) {
+            if (out) HookCrashers::SWF::MoviePatches::FromPlacement(p, *out);
+            return i;
+        }
+    }
+    m->error = std::string("instance '") + name + "' not found";
+    return -1;
+}
+
+bool __stdcall HookCrashers_MovieSetPlacementMatrix(HookCrashersMovie* m, std::uint16_t spriteId, int index,
+                                                    const HookCrashersMatrix* matrix) {
+    if (!m || !matrix) return Fail(m, "missing argument");
+    return m->movie.SetPlacementMatrixAt(spriteId, index, HookCrashers::SWF::MoviePatches::ToMatrix(*matrix)) ||
+           Fail(m, "placement not found");
+}
+
+std::uint16_t __stdcall HookCrashers_MovieAddPlacement(HookCrashersMovie* m, std::uint16_t spriteId, int frame,
+                                                      const HookCrashersPlacement* placement) {
+    if (!m || !placement) return Fail(m, "missing argument"), 0;
+    Ops::Placement p;
+    p.depth = placement->depth ? placement->depth : m->movie.FreeDepth(spriteId);
+    p.characterId = placement->characterId;
+    p.hasMatrix = placement->hasMatrix != 0;
+    p.matrix = HookCrashers::SWF::MoviePatches::ToMatrix(placement->matrix);
+    p.name.assign(placement->name, strnlen(placement->name, sizeof(placement->name)));
+    if (!m->movie.AddPlacement(spriteId, frame, p)) return Fail(m, "sprite or frame not found"), 0;
+    return p.depth;
+}
+
+bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrashersMovie* m, std::uint16_t spriteId, int frame, std::uint16_t depth) {
+    if (!m) return false;
+    return m->movie.AddRemoval(spriteId, frame, depth) || Fail(m, "sprite or frame not found");
+}
+
+std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* m, const HookCrashersPolygon* polygons, int count,
+                                                  std::uint16_t beforeId) {
+    if (!m || !polygons || count <= 0) return Fail(m, "missing argument"), 0;
+    std::vector<Ops::Polygon> list;
+    for (int i = 0; i < count; ++i) {
+        Ops::Polygon p;
+        p.rgba = polygons[i].rgba;
+        for (std::uint32_t k = 0; k < polygons[i].pointCount * 2 && polygons[i].points; ++k) p.points.push_back(polygons[i].points[k]);
+        list.push_back(std::move(p));
+    }
+    const std::uint16_t id = Ops::AddShape(m->movie, list, beforeId);
+    if (!id) m->error = "could not add the shape";
+    return id;
+}
+
+} // extern "C"

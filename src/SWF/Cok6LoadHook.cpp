@@ -1,4 +1,5 @@
 #include "Cok6LoadHook.h"
+#include "MoviePatches.h"
 
 #include "InitSaveSystemBytecode.h"
 #include "ShapeInjection.h"
@@ -1155,7 +1156,9 @@ int __fastcall DetouredSWFSceneParseHeader(int scene, void*) {
     if (patchedClassicSelection || patchedLobby) {
         DumpLobbyRuntimeCok6(swfScene, g_CurrentCok6Path, "after_patch");
     }
-    const bool patched = patchedSave || patchedClassicSelection || patchedLobby;
+    // Mods' Movie API patches run last, on the result of the patches above.
+    const bool patchedByMods = MoviePatches::HasPatches() && MoviePatches::Apply(swfScene, g_CurrentCok6Path, stagedBuffers);
+    const bool patched = patchedSave || patchedClassicSelection || patchedLobby || patchedByMods;
     if (patched) {
         Core::Logger::Info("SWFSceneParseHeader patched current COK6 path='%s'", g_CurrentCok6Path.c_str());
     }

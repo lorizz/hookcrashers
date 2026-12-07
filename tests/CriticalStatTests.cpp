@@ -1,0 +1,178 @@
+// clang++ -std=c++17 -Wall -Isrc -Isdk/include -Imods/CriticalStat/src tests/CriticalStatTests.cpp src/SWF/Edit/*.cpp
+// Needs HC_TEST_SWF_DIR=<folder with movie_main.cok6.swf and movie_map_new.cok6.swf> (never in CI).
+#include "CriticalStatPatches.h"
+#include "SWF/Edit/MovieOps.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+
+using namespace HookCrashers::SWF;
+using Bytes = std::vector<std::uint8_t>;
+
+namespace {
+int g_checks = 0;
+void Check(bool good, const std::string& message) {
+    ++g_checks;
+    if (!good) {
+        std::printf("FAIL %s\n", message.c_str());
+        std::exit(1);
+    }
+}
+
+// Same behaviour as the Movie API exports (src/SWF/MoviePatches.cpp).
+struct EditMovie {
+    Edit::Movie movie;
+    std::string error, failedStep;
+
+    void Fail(const char* step) { failedStep = std::string(step) + ": " + error; }
+    bool Insert(const char* f, const char* p, int o, int off, const char* c) { return Edit::InsertCode(movie, f, p, o, off, c, error); }
+    bool Replace(const char* f, const char* p, int o, int off, int n, const char* c) {
+        return Edit::ReplaceCode(movie, f, p, o, off, n, c, error);
+    }
+    bool ReplaceBetween(const char* f, const char* a, int o, const char* b, const char* c) {
+        return Edit::ReplaceBetween(movie, f, a, o, b, c, error);
+    }
+    bool Append(const char* f, const char* c) { return Edit::AppendCode(movie, f, c, error); }
+    std::uint16_t FindSprite(const char* const* names, int count) {
+        return movie.FindSpriteWithInstances(std::vector<std::string>(names, names + count));
+    }
+    static void Convert(const Edit::Placement& p, HookCrashersPlacement& out) {
+        out = HookCrashersPlacement {};
+        out.depth = p.depth;
+        out.characterId = p.characterId;
+        out.hasMatrix = p.hasMatrix;
+        out.move = p.flags & 1;
+        out.matrix = {p.matrix.scaleX, p.matrix.scaleY, p.matrix.rotate0, p.matrix.rotate1, p.matrix.translateX, p.matrix.translateY};
+        std::snprintf(out.name, sizeof(out.name), "%s", p.name.c_str());
+    }
+    static Edit::Matrix Convert(const HookCrashersMatrix& m) {
+        Edit::Matrix out;
+        out.scaleX = m.scaleX; out.scaleY = m.scaleY; out.rotate0 = m.rotate0; out.rotate1 = m.rotate1;
+        out.translateX = m.translateX; out.translateY = m.translateY;
+        return out;
+    }
+    int PlacementCount(std::uint16_t s) { return movie.PlacementCount(s); }
+    bool GetPlacement(std::uint16_t s, int i, HookCrashersPlacement& out) {
+        Edit::Placement p;
+        if (!movie.PlacementAt(s, i, p)) return false;
+        Convert(p, out);
+        return true;
+    }
+    int FindPlacement(std::uint16_t s, const char* name, HookCrashersPlacement& out) {
+        for (int i = 0, n = movie.PlacementCount(s); i < n; ++i) {
+            Edit::Placement p;
+            if (movie.PlacementAt(s, i, p) && p.name == name) { Convert(p, out); return i; }
+        }
+        return -1;
+    }
+    bool SetPlacementMatrix(std::uint16_t s, int i, const HookCrashersMatrix& m) { return movie.SetPlacementMatrixAt(s, i, Convert(m)); }
+    std::uint16_t AddPlacement(std::uint16_t s, int frame, const HookCrashersPlacement& in) {
+        Edit::Placement p;
+        p.depth = in.depth ? in.depth : movie.FreeDepth(s);
+        p.characterId = in.characterId;
+        p.hasMatrix = in.hasMatrix;
+        p.matrix = Convert(in.matrix);
+        p.name = in.name;
+        return movie.AddPlacement(s, frame, p) ? p.depth : 0;
+    }
+    bool RemoveAtFrame(std::uint16_t s, int frame, std::uint16_t depth) { return movie.AddRemoval(s, frame, depth); }
+    int FrameCount(std::uint16_t s) { return movie.FrameCount(s); }
+    std::uint16_t CloneSprite(std::uint16_t id) { return movie.CloneSprite(id); }
+    std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count, std::uint16_t before) {
+        std::vector<Edit::Polygon> list;
+        for (int i = 0; i < count; ++i) {
+            Edit::Polygon p;
+            p.rgba = polygons[i].rgba;
+            p.points.assign(polygons[i].points, polygons[i].points + polygons[i].pointCount * 2);
+            list.push_back(p);
+        }
+        return Edit::AddShape(movie, list, before);
+    }
+};
+
+Bytes ReadFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return Bytes(std::istreambuf_iterator<char>(in), {});
+}
+
+std::string Text(Edit::Movie& movie, const char* function) {
+    std::string error, all;
+    for (const std::string& line : Edit::FunctionText(movie, function, error)) all += line + "\n";
+    return all;
+}
+
+// Reloads the serialized movie and checks every action block decodes.
+Edit::Movie Reload(EditMovie& m, const char* name) {
+    const Bytes bytes = m.movie.Serialize();
+    Edit::Movie again;
+    std::string error;
+    Check(again.Parse(bytes.data(), bytes.size(), error), std::string(name) + " re-parses: " + error);
+    again.EditCode([](As2::Code&, bool&) { return false; }, error);
+    Check(again.UndecodableBlocks() == 0, std::string(name) + " every block decodes: " + again.LastDecodeError());
+    return again;
+}
+} // namespace
+
+int main() {
+    const char* dir = std::getenv("HC_TEST_SWF_DIR");
+    if (!dir) {
+        std::printf("SKIP critical stat (HC_TEST_SWF_DIR not set)\n");
+        return 0;
+    }
+    {
+        EditMovie m;
+        const Bytes raw = ReadFile(std::string(dir) + "/movie_main.cok6.swf");
+        std::string error;
+        Check(m.movie.Parse(raw.data(), raw.size(), error), "main parses");
+        const bool ok = CriticalStat::PatchMain(m);
+        if (!ok) std::printf("main step failed: %s\n", m.failedStep.c_str());
+        Check(ok, "main patched");
+        Edit::Movie again = Reload(m, "main");
+        const std::string damage = Text(again, "f_Damage");
+        Check(damage.find("'weapon_critical'") == std::string::npos, "vanilla crit gone");
+        Check(damage.find("Push 1, 'f_HCCrit'") != std::string::npos, "f_HCCrit called");
+        Check(!Text(again, "f_HCCrit").empty() && !Text(again, "f_HCStatPoints").empty(), "helpers defined");
+        const std::string load = Text(again, "f_LoadCharacterData");
+        Check(load.find("'critical', 'critical', r4, 2, 'ReadStorage'") != std::string::npos, "critical loaded");
+        Check(load.find("Push 42") == std::string::npos && load.find("'f_HCStatsSpent'") != std::string::npos, "points recomputed");
+        Check(Text(again, "f_FlushSaveData").find("Push 'critical', r3, 3, 'WriteStorage'") != std::string::npos, "critical saved");
+        const std::string exp = Text(again, "f_Exp");
+        Check(exp.find("Push 24") != std::string::npos && exp.find("Push 100") != std::string::npos &&
+              exp.find("Push 79") == std::string::npos, "level thresholds");
+        std::printf("--- f_Damage (patched, around the crit)\n");
+        const std::size_t at = damage.find("'f_HCCrit'");
+        std::printf("%s\n", damage.substr(damage.rfind('\n', damage.rfind('\n', at - 200)), 900).c_str());
+    }
+    {
+        EditMovie m;
+        const Bytes raw = ReadFile(std::string(dir) + "/movie_map_new.cok6.swf");
+        std::string error;
+        Check(m.movie.Parse(raw.data(), raw.size(), error), "map parses");
+        const bool ok = CriticalStat::PatchMap(m);
+        if (!ok) std::printf("map step failed: %s\n", m.failedStep.c_str());
+        Check(ok, "map patched");
+        Edit::Movie again = Reload(m, "map_new");
+        const std::string stat = Text(again, "f_StatScreen");
+        Check(stat.find("'critical_stat.title'") != std::string::npos, "critical texts");
+        Check(stat.find("Push r2, 'pos', 5") != std::string::npos, "wrap to 5");
+        const char* names[] = {"strength", "magic", "defense", "agility", "critical"};
+        const std::uint16_t screen = again.FindSpriteWithInstances({names, names + 5});
+        Check(screen != 0, "screen has the critical row");
+        Edit::Placement p;
+        for (const char* n : names) {
+            Check(again.FindPlacement(screen, n, p), n);
+            std::printf("row %-9s y=%7.2f x=%7.2f scale=%.2f id=%u depth=%u\n", n, p.matrix.translateY, p.matrix.translateX,
+                        p.matrix.scaleY, p.characterId, p.depth);
+        }
+        for (int i = 0; i < again.PlacementCount(screen); ++i) {
+            again.PlacementAt(screen, i, p);
+            if (p.hasMatrix && p.name.empty() && p.matrix.translateX > -120 && p.matrix.translateX < 310)
+                std::printf("  item id=%u depth=%u x=%7.2f y=%7.2f s=%.2f\n", p.characterId, p.depth, p.matrix.translateX,
+                            p.matrix.translateY, p.matrix.scaleY);
+        }
+    }
+    std::printf("PASS critical stat (%d checks)\n", g_checks);
+    return 0;
+}

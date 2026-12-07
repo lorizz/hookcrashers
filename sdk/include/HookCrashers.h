@@ -11,6 +11,7 @@
 #define HOOKCRASHERS_MOD_EXPORT extern "C" __declspec(dllexport)
 
 #include "CurrentCharacterData.h"
+#include "HookCrashersMovieTypes.h"
 
 #if defined(_MSC_VER) && !defined(HOOKCRASHERS_NO_AUTOLINK)
 #pragma comment(lib, "HookCrashers.lib")
@@ -210,6 +211,42 @@ HOOKCRASHERS_API int __stdcall HookCrashers_MenuGetItemValue(const char* menuId,
 HOOKCRASHERS_API bool __stdcall HookCrashers_MenuSetItemEnabled(const char* menuId, const char* itemId, bool enabled);
 HOOKCRASHERS_API bool __stdcall HookCrashers_RegisterMenuGraphic(
     const char* graphicId, const char* swfPath, const char* exportName);
+
+// Movie API (docs/movie-api.md): edit a game movie (SWF) in memory while it
+// loads. `movie` is the file name without folder and extension ("main",
+// "map_new", "lobby"). Callbacks run once per load, in registration order; a
+// callback that returns false has all its edits discarded.
+typedef bool(__stdcall* HookCrashersMoviePatch)(HookCrashersMovie* movie, void* userData);
+HOOKCRASHERS_API bool __stdcall HookCrashers_RegisterMoviePatch(const char* movie, HookCrashersMoviePatch patch, void* userData);
+HOOKCRASHERS_API const char* __stdcall HookCrashers_MovieName(HookCrashersMovie* movie);
+HOOKCRASHERS_API const char* __stdcall HookCrashers_MovieLastError(HookCrashersMovie* movie);
+// ActionScript: `code` is AS2 assembly, `pattern` normalized actions (one per line).
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieInsertCode(HookCrashersMovie* movie, const char* function,
+    const char* pattern, int occurrence, int offset, const char* code);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieReplaceCode(HookCrashersMovie* movie, const char* function,
+    const char* pattern, int occurrence, int offset, int count, const char* code);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieReplaceBetween(HookCrashersMovie* movie, const char* function,
+    const char* startPattern, int occurrence, const char* endPattern, const char* code);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieAppendCode(HookCrashersMovie* movie, const char* besideFunction, const char* code);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieLogFunction(HookCrashersMovie* movie, const char* function);
+// Sprites and placements (sprite 0 = root timeline).
+HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieFindSprite(HookCrashersMovie* movie,
+    const char* const* instanceNames, int count);
+HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieCloneSprite(HookCrashersMovie* movie, std::uint16_t spriteId);
+HOOKCRASHERS_API int __stdcall HookCrashers_MovieFrameCount(HookCrashersMovie* movie, std::uint16_t spriteId);
+HOOKCRASHERS_API int __stdcall HookCrashers_MoviePlacementCount(HookCrashersMovie* movie, std::uint16_t spriteId);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieGetPlacement(HookCrashersMovie* movie, std::uint16_t spriteId,
+    int index, HookCrashersPlacement* out);
+HOOKCRASHERS_API int __stdcall HookCrashers_MovieFindPlacement(HookCrashersMovie* movie, std::uint16_t spriteId,
+    const char* name, HookCrashersPlacement* out);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieSetPlacementMatrix(HookCrashersMovie* movie, std::uint16_t spriteId,
+    int index, const HookCrashersMatrix* matrix);
+HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieAddPlacement(HookCrashersMovie* movie, std::uint16_t spriteId,
+    int frame, const HookCrashersPlacement* placement);
+HOOKCRASHERS_API bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrashersMovie* movie, std::uint16_t spriteId,
+    int frame, std::uint16_t depth);
+HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* movie,
+    const HookCrashersPolygon* polygons, int count, std::uint16_t beforeId);
 }
 
 namespace HookCrashers {
@@ -326,6 +363,59 @@ private:
 
 inline bool CloseMenu() {
     return HookCrashers_MenuClose();
+}
+
+// Movie API wrapper (see docs/movie-api.md).
+class Movie {
+public:
+    explicit Movie(HookCrashersMovie* movie) : m_movie(movie) {}
+    const char* Name() const { return HookCrashers_MovieName(m_movie); }
+    const char* LastError() const { return HookCrashers_MovieLastError(m_movie); }
+    bool Insert(const char* function, const char* pattern, int occurrence, int offset, const char* code) const {
+        return HookCrashers_MovieInsertCode(m_movie, function, pattern, occurrence, offset, code);
+    }
+    bool Replace(const char* function, const char* pattern, int occurrence, int offset, int count, const char* code) const {
+        return HookCrashers_MovieReplaceCode(m_movie, function, pattern, occurrence, offset, count, code);
+    }
+    bool ReplaceBetween(const char* function, const char* startPattern, int occurrence, const char* endPattern,
+                        const char* code) const {
+        return HookCrashers_MovieReplaceBetween(m_movie, function, startPattern, occurrence, endPattern, code);
+    }
+    bool Append(const char* besideFunction, const char* code) const {
+        return HookCrashers_MovieAppendCode(m_movie, besideFunction, code);
+    }
+    bool LogFunction(const char* function) const { return HookCrashers_MovieLogFunction(m_movie, function); }
+    std::uint16_t FindSprite(const char* const* names, int count) const {
+        return HookCrashers_MovieFindSprite(m_movie, names, count);
+    }
+    std::uint16_t CloneSprite(std::uint16_t id) const { return HookCrashers_MovieCloneSprite(m_movie, id); }
+    int FrameCount(std::uint16_t sprite) const { return HookCrashers_MovieFrameCount(m_movie, sprite); }
+    int PlacementCount(std::uint16_t sprite) const { return HookCrashers_MoviePlacementCount(m_movie, sprite); }
+    bool GetPlacement(std::uint16_t sprite, int index, HookCrashersPlacement& out) const {
+        return HookCrashers_MovieGetPlacement(m_movie, sprite, index, &out);
+    }
+    int FindPlacement(std::uint16_t sprite, const char* name, HookCrashersPlacement& out) const {
+        return HookCrashers_MovieFindPlacement(m_movie, sprite, name, &out);
+    }
+    bool SetPlacementMatrix(std::uint16_t sprite, int index, const HookCrashersMatrix& matrix) const {
+        return HookCrashers_MovieSetPlacementMatrix(m_movie, sprite, index, &matrix);
+    }
+    std::uint16_t AddPlacement(std::uint16_t sprite, int frame, const HookCrashersPlacement& placement) const {
+        return HookCrashers_MovieAddPlacement(m_movie, sprite, frame, &placement);
+    }
+    bool RemoveAtFrame(std::uint16_t sprite, int frame, std::uint16_t depth) const {
+        return HookCrashers_MovieRemoveAtFrame(m_movie, sprite, frame, depth);
+    }
+    std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count, std::uint16_t beforeId = 0) const {
+        return HookCrashers_MovieAddShape(m_movie, polygons, count, beforeId);
+    }
+
+private:
+    HookCrashersMovie* m_movie;
+};
+
+inline bool RegisterMoviePatch(const char* movie, HookCrashersMoviePatch patch, void* userData = nullptr) {
+    return HookCrashers_RegisterMoviePatch(movie, patch, userData);
 }
 
 inline bool RegisterMenuGraphic(const char* graphicId, const char* swfPath, const char* exportName) {

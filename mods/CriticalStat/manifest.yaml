@@ -1,0 +1,8 @@
+id: lorizz.critical_stat
+name: Critical Stat
+description: A fifth stat, Critical, for critical hit chance and damage.
+author: lorizz
+version: 1.0.0
+hookcrashers_version: ">=5.4.0-dev"
+dependencies: []
+entrypoints: []

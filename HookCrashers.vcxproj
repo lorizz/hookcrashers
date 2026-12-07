@@ -159,6 +159,11 @@
     <ClCompile Include="src\Public\NativeApi.cpp" />
     <ClCompile Include="src\Save\SaveFileRedirect.cpp" />
     <ClCompile Include="src\SWF\Cok6LoadHook.cpp" />
+    <ClCompile Include="src\SWF\MoviePatches.cpp" />
+    <ClCompile Include="src\SWF\Edit\As2Code.cpp" />
+    <ClCompile Include="src\SWF\Edit\As2Assembler.cpp" />
+    <ClCompile Include="src\SWF\Edit\SwfMovie.cpp" />
+    <ClCompile Include="src\SWF\Edit\MovieOps.cpp" />
     <ClCompile Include="src\SWF\OnlineMenuAssets.cpp" />
     <ClCompile Include="src\Save\MenuOnlineCompatibilityHook.cpp" />
     <ClCompile Include="src\Save\OnlineCompatibilityMode.cpp" />
@@ -205,6 +210,11 @@
     <ClInclude Include="src\Public\NativeApi.h" />
     <ClInclude Include="src\Save\SaveFileRedirect.h" />
     <ClInclude Include="src\SWF\Cok6LoadHook.h" />
+    <ClInclude Include="src\SWF\MoviePatches.h" />
+    <ClInclude Include="src\SWF\Edit\As2Code.h" />
+    <ClInclude Include="src\SWF\Edit\As2Assembler.h" />
+    <ClInclude Include="src\SWF\Edit\SwfMovie.h" />
+    <ClInclude Include="src\SWF\Edit\MovieOps.h" />
     <ClInclude Include="src\SWF\OnlineMenuAssets.h" />
     <ClInclude Include="src\Save\MenuOnlineCompatibilityHook.h" />
     <ClInclude Include="src\Save\OnlineCompatibilityMode.h" />
