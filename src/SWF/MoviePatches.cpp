@@ -171,7 +171,7 @@ using HookCrashers::SWF::MoviePatches::Fail;
 
 extern "C" {
 
-bool __stdcall HookCrashers_RegisterMoviePatch(const char* movie, HookCrashersMoviePatch patch, void* userData) {
+__declspec(dllexport) bool __stdcall HookCrashers_RegisterMoviePatch(const char* movie, HookCrashersMoviePatch patch, void* userData) {
     using namespace HookCrashers::SWF::MoviePatches;
     if (!movie || !*movie || !patch) return false;
     Registration r;
@@ -187,33 +187,33 @@ bool __stdcall HookCrashers_RegisterMoviePatch(const char* movie, HookCrashersMo
     return true;
 }
 
-const char* __stdcall HookCrashers_MovieName(HookCrashersMovie* movie) { return movie ? movie->name.c_str() : ""; }
-const char* __stdcall HookCrashers_MovieLastError(HookCrashersMovie* movie) { return movie ? movie->error.c_str() : ""; }
+__declspec(dllexport) const char* __stdcall HookCrashers_MovieName(HookCrashersMovie* movie) { return movie ? movie->name.c_str() : ""; }
+__declspec(dllexport) const char* __stdcall HookCrashers_MovieLastError(HookCrashersMovie* movie) { return movie ? movie->error.c_str() : ""; }
 
-bool __stdcall HookCrashers_MovieInsertCode(HookCrashersMovie* m, const char* function, const char* pattern, int occurrence,
+__declspec(dllexport) bool __stdcall HookCrashers_MovieInsertCode(HookCrashersMovie* m, const char* function, const char* pattern, int occurrence,
                                             int offset, const char* code) {
     if (!m || !function || !code) return Fail(m, "missing argument");
     return Ops::InsertCode(m->movie, function, pattern ? pattern : "", occurrence, offset, code, m->error);
 }
 
-bool __stdcall HookCrashers_MovieReplaceCode(HookCrashersMovie* m, const char* function, const char* pattern, int occurrence,
+__declspec(dllexport) bool __stdcall HookCrashers_MovieReplaceCode(HookCrashersMovie* m, const char* function, const char* pattern, int occurrence,
                                              int offset, int count, const char* code) {
     if (!m || !function || !pattern || !code) return Fail(m, "missing argument");
     return Ops::ReplaceCode(m->movie, function, pattern, occurrence, offset, count, code, m->error);
 }
 
-bool __stdcall HookCrashers_MovieReplaceBetween(HookCrashersMovie* m, const char* function, const char* startPattern,
+__declspec(dllexport) bool __stdcall HookCrashers_MovieReplaceBetween(HookCrashersMovie* m, const char* function, const char* startPattern,
                                                 int occurrence, const char* endPattern, const char* code) {
     if (!m || !function || !startPattern || !endPattern || !code) return Fail(m, "missing argument");
     return Ops::ReplaceBetween(m->movie, function, startPattern, occurrence, endPattern, code, m->error);
 }
 
-bool __stdcall HookCrashers_MovieAppendCode(HookCrashersMovie* m, const char* besideFunction, const char* code) {
+__declspec(dllexport) bool __stdcall HookCrashers_MovieAppendCode(HookCrashersMovie* m, const char* besideFunction, const char* code) {
     if (!m || !besideFunction || !code) return Fail(m, "missing argument");
     return Ops::AppendCode(m->movie, besideFunction, code, m->error);
 }
 
-bool __stdcall HookCrashers_MovieLogFunction(HookCrashersMovie* m, const char* function) {
+__declspec(dllexport) bool __stdcall HookCrashers_MovieLogFunction(HookCrashersMovie* m, const char* function) {
     if (!m || !function) return Fail(m, "missing argument");
     const auto lines = Ops::FunctionText(m->movie, function, m->error);
     for (const std::string& line : lines) {
@@ -222,7 +222,7 @@ bool __stdcall HookCrashers_MovieLogFunction(HookCrashersMovie* m, const char* f
     return !lines.empty();
 }
 
-std::uint16_t __stdcall HookCrashers_MovieFindSprite(HookCrashersMovie* m, const char* const* names, int count) {
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieFindSprite(HookCrashersMovie* m, const char* const* names, int count) {
     if (!m || !names || count <= 0) return Fail(m, "missing argument"), 0;
     std::vector<std::string> list;
     for (int i = 0; i < count; ++i) list.push_back(names[i] ? names[i] : "");
@@ -231,22 +231,22 @@ std::uint16_t __stdcall HookCrashers_MovieFindSprite(HookCrashersMovie* m, const
     return id;
 }
 
-std::uint16_t __stdcall HookCrashers_MovieCloneSprite(HookCrashersMovie* m, std::uint16_t spriteId) {
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieCloneSprite(HookCrashersMovie* m, std::uint16_t spriteId) {
     if (!m) return 0;
     const std::uint16_t id = m->movie.CloneSprite(spriteId);
     if (!id) m->error = "sprite " + std::to_string(spriteId) + " not found";
     return id;
 }
 
-int __stdcall HookCrashers_MovieFrameCount(HookCrashersMovie* m, std::uint16_t spriteId) {
+__declspec(dllexport) int __stdcall HookCrashers_MovieFrameCount(HookCrashersMovie* m, std::uint16_t spriteId) {
     return m ? m->movie.FrameCount(spriteId) : -1;
 }
 
-int __stdcall HookCrashers_MoviePlacementCount(HookCrashersMovie* m, std::uint16_t spriteId) {
+__declspec(dllexport) int __stdcall HookCrashers_MoviePlacementCount(HookCrashersMovie* m, std::uint16_t spriteId) {
     return m ? m->movie.PlacementCount(spriteId) : -1;
 }
 
-bool __stdcall HookCrashers_MovieGetPlacement(HookCrashersMovie* m, std::uint16_t spriteId, int index, HookCrashersPlacement* out) {
+__declspec(dllexport) bool __stdcall HookCrashers_MovieGetPlacement(HookCrashersMovie* m, std::uint16_t spriteId, int index, HookCrashersPlacement* out) {
     if (!m || !out) return Fail(m, "missing argument");
     Ops::Placement p;
     if (!m->movie.PlacementAt(spriteId, index, p)) return Fail(m, "placement not found");
@@ -254,7 +254,7 @@ bool __stdcall HookCrashers_MovieGetPlacement(HookCrashersMovie* m, std::uint16_
     return true;
 }
 
-int __stdcall HookCrashers_MovieFindPlacement(HookCrashersMovie* m, std::uint16_t spriteId, const char* name,
+__declspec(dllexport) int __stdcall HookCrashers_MovieFindPlacement(HookCrashersMovie* m, std::uint16_t spriteId, const char* name,
                                              HookCrashersPlacement* out) {
     if (!m || !name) return Fail(m, "missing argument"), -1;
     const int count = m->movie.PlacementCount(spriteId);
@@ -269,14 +269,14 @@ int __stdcall HookCrashers_MovieFindPlacement(HookCrashersMovie* m, std::uint16_
     return -1;
 }
 
-bool __stdcall HookCrashers_MovieSetPlacementMatrix(HookCrashersMovie* m, std::uint16_t spriteId, int index,
+__declspec(dllexport) bool __stdcall HookCrashers_MovieSetPlacementMatrix(HookCrashersMovie* m, std::uint16_t spriteId, int index,
                                                     const HookCrashersMatrix* matrix) {
     if (!m || !matrix) return Fail(m, "missing argument");
     return m->movie.SetPlacementMatrixAt(spriteId, index, HookCrashers::SWF::MoviePatches::ToMatrix(*matrix)) ||
            Fail(m, "placement not found");
 }
 
-std::uint16_t __stdcall HookCrashers_MovieAddPlacement(HookCrashersMovie* m, std::uint16_t spriteId, int frame,
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieAddPlacement(HookCrashersMovie* m, std::uint16_t spriteId, int frame,
                                                       const HookCrashersPlacement* placement) {
     if (!m || !placement) return Fail(m, "missing argument"), 0;
     Ops::Placement p;
@@ -289,12 +289,12 @@ std::uint16_t __stdcall HookCrashers_MovieAddPlacement(HookCrashersMovie* m, std
     return p.depth;
 }
 
-bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrashersMovie* m, std::uint16_t spriteId, int frame, std::uint16_t depth) {
+__declspec(dllexport) bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrashersMovie* m, std::uint16_t spriteId, int frame, std::uint16_t depth) {
     if (!m) return false;
     return m->movie.AddRemoval(spriteId, frame, depth) || Fail(m, "sprite or frame not found");
 }
 
-std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* m, const HookCrashersPolygon* polygons, int count,
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* m, const HookCrashersPolygon* polygons, int count,
                                                   std::uint16_t beforeId) {
     if (!m || !polygons || count <= 0) return Fail(m, "missing argument"), 0;
     std::vector<Ops::Polygon> list;
@@ -309,7 +309,7 @@ std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* m, const H
     return id;
 }
 
-std::uint16_t __stdcall HookCrashers_MovieImport(HookCrashersMovie* m, const char* file, const char* symbol,
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieImport(HookCrashersMovie* m, const char* file, const char* symbol,
                                                 std::uint16_t beforeId, const char* exportAs) {
     using HookCrashers::SWF::Edit::Library;
     if (!m) return 0;
@@ -360,14 +360,14 @@ std::uint16_t __stdcall HookCrashers_MovieImport(HookCrashersMovie* m, const cha
     return newId;
 }
 
-std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* m, int frames, std::uint16_t beforeId) {
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* m, int frames, std::uint16_t beforeId) {
     if (!m) return 0;
     const std::uint16_t id = m->movie.CreateSprite(frames, beforeId);
     if (!id) Fail(m, "cannot create a sprite with " + std::to_string(frames) + " frame(s)");
     return id;
 }
 
-bool __stdcall HookCrashers_MovieAddFrames(HookCrashersMovie* m, std::uint16_t sprite, int count) {
+__declspec(dllexport) bool __stdcall HookCrashers_MovieAddFrames(HookCrashersMovie* m, std::uint16_t sprite, int count) {
     if (!m) return false;
     return m->movie.AddFrames(sprite, count) || Fail(m, "cannot add frames to sprite " + std::to_string(sprite));
 }
