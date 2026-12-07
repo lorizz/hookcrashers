@@ -30,29 +30,35 @@ constexpr std::size_t kCharacterTableEntryBytes = 0x20;
 #pragma pack(push, 1)
 
 struct CC_GlobalData {
+    // Defaults written by CC_CreateDefaultSave: 1, 8, 9, 9, 1, 2, 3 for +0x00..+0x06.
     u8 vibration;                         // +0x00, default 1
     u8 voice_volume;                      // +0x01, default 100
     u8 music_volume;                      // +0x02, default 75
     u8 sfx_volume;                        // +0x03, default 80
     u8 gore;                              // +0x04, default 1
-    u8 unknown_05;                        // +0x05, padding or small profile flag
+    u8 unknown_05;                        // +0x05, default 2; never read or written after that (no seek to 5 in castle.exe, no SWF access)
     u8 profile_flags;                     // +0x06, fresh/new graphics mirror; still gated by DLC bit 3
-    u8 arenas_bitflag;                    // +0x07
+    u8 arenas_bitflag;                    // +0x07, bits 0-3 = level_unlocks[46..49] (arenas), SWF f_IsArenaUnlocked/f_SaveCharacterData
     std::array<u8, 4> animals_bitflags;   // +0x08
     std::array<u8, 16> items_bitflags;    // +0x0C
     std::array<u8, 8> items_expansion_bitflags; // +0x1C, expansion/DLC item flags
-    std::array<u8, 12> reserved_24;       // +0x24
-    u32 back_off_barbarian_time;          // +0x30
+    // +0x24/+0x28/+0x2C: big-endian u32 versus totals of the profile. The
+    // online-stats native at 0x4C82D0 (SWF SetScores(port, wins, losses, n))
+    // adds wins to +0x24, losses to +0x28 and, on a win, n (or 1) to +0x2C;
+    // 0x4C7E00 reads the three for the stats upload (id 0x10E). Getters:
+    // 0x530B20 / 0x530C10 / 0x530D00.
+    std::array<u8, 12> reserved_24;       // +0x24 versus wins, +0x28 versus losses, +0x2C versus score
+    u32 back_off_barbarian_time;          // +0x30, big-endian; read by 0x4C7EA0 (getter 0x530DF0)
     u8 back_off_barbarian_character;      // +0x34
-    std::array<u8, 11> reserved_35;       // +0x35
+    std::array<u8, 11> reserved_35;       // +0x35, unused (no access found in castle.exe or the SWF)
 };
 
 struct CC_CharacterData {
     u8 unlocked;                          // +0x00, bit 7 / 0x80 means unlocked
     u8 level;                             // +0x01, SWF getter returns level + 1
     std::array<u8, 4> experience;         // +0x02, little-endian
-    u8 weapon;                            // +0x06
-    u8 animal;                            // +0x07
+    u8 weapon;                            // +0x06, bit 7 = weapon_repaint (SWF f_LoadCharacterData)
+    u8 animal;                            // +0x07, 0 = none
     u8 strength;                          // +0x08, clamped 1..0x19
     u8 defense;                           // +0x09, clamped 1..0x19
     u8 magic;                             // +0x0A, clamped 1..0x19
@@ -65,13 +71,13 @@ struct CC_CharacterData {
     std::array<u8, 4> gold;               // +0x13, little-endian
     u8 insane_mode;                       // +0x17, separate from unlocked at +0x00
     std::array<u8, 3> insane_levels_bitflags; // +0x18
-    u8 skull;                             // +0x1B, completion/skull state exposed to SWF
-    u8 shovel_items;                      // +0x1C
-    u8 princess_kisses;                   // +0x1D
-    std::array<u16, 4> arena_wins;        // +0x1E
+    u8 skull;                             // +0x1B, lobby portrait boss icon: boss.gotoAndStop(value + 1)
+    u8 shovel_items;                      // +0x1C, dig count up to 10 (TreasureHunter achievement)
+    u8 princess_kisses;                   // +0x1D, bits 0-3 (all four = 15)
+    std::array<u16, 4> arena_wins;        // +0x1E, big-endian in the SWF (ArenaMaster sums them)
     u32 arena_losses;                     // +0x26
     u32 arena_points;                     // +0x2A
-    std::array<u8, 2> reserved_2e;        // +0x2E
+    std::array<u8, 2> reserved_2e;        // +0x2E, unused (no access found in castle.exe or the SWF)
 };
 
 struct CC_SaveFile {
