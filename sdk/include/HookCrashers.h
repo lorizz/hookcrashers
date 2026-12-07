@@ -245,17 +245,16 @@ HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieAddPlacement(HookCras
     int frame, const HookCrashersPlacement* placement);
 HOOKCRASHERS_API bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrashersMovie* movie, std::uint16_t spriteId,
     int frame, std::uint16_t depth);
+// New definitions (shapes, sprites, imports) always get the next free id and
+// go after the last definition of the movie: the engine needs ascending ids.
 HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* movie,
-    const HookCrashersPolygon* polygons, int count, std::uint16_t beforeId);
+    const HookCrashersPolygon* polygons, int count);
 // Imports `symbol` (a linkage name, or "#<id>") from mods/<mod>/graphics/<file>,
 // an uncompressed SWF, with everything it uses; returns its new id (0 on error).
-// Definitions go before `beforeId` (0: before the first frame); `exportAs`
-// (optional) gives the new symbol a linkage name in the game movie.
+// `exportAs` (optional) gives the new symbol a linkage name in the game movie.
 HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieImport(HookCrashersMovie* movie, const char* file,
-                                                                  const char* symbol, std::uint16_t beforeId,
-                                                                  const char* exportAs);
-HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* movie, int frames,
-                                                                        std::uint16_t beforeId);
+                                                                  const char* symbol, const char* exportAs);
+HOOKCRASHERS_API std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* movie, int frames);
 HOOKCRASHERS_API bool __stdcall HookCrashers_MovieAddFrames(HookCrashersMovie* movie, std::uint16_t sprite, int count);
 }
 
@@ -416,15 +415,14 @@ public:
     bool RemoveAtFrame(std::uint16_t sprite, int frame, std::uint16_t depth) const {
         return HookCrashers_MovieRemoveAtFrame(m_movie, sprite, frame, depth);
     }
-    std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count, std::uint16_t beforeId = 0) const {
-        return HookCrashers_MovieAddShape(m_movie, polygons, count, beforeId);
+    std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count) const {
+        return HookCrashers_MovieAddShape(m_movie, polygons, count);
     }
-    std::uint16_t Import(const char* file, const char* symbol, std::uint16_t beforeId = 0,
-                         const char* exportAs = nullptr) const {
-        return HookCrashers_MovieImport(m_movie, file, symbol, beforeId, exportAs);
+    std::uint16_t Import(const char* file, const char* symbol, const char* exportAs = nullptr) const {
+        return HookCrashers_MovieImport(m_movie, file, symbol, exportAs);
     }
-    std::uint16_t CreateSprite(int frames, std::uint16_t beforeId = 0) const {
-        return HookCrashers_MovieCreateSprite(m_movie, frames, beforeId);
+    std::uint16_t CreateSprite(int frames) const {
+        return HookCrashers_MovieCreateSprite(m_movie, frames);
     }
     bool AddFrames(std::uint16_t sprite, int count) const { return HookCrashers_MovieAddFrames(m_movie, sprite, count); }
 

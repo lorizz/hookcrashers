@@ -353,16 +353,32 @@ std::uint16_t Movie::AllocateId() {
     return highest < 0xFFFF ? static_cast<std::uint16_t>(highest + 1) : 0;
 }
 
-bool Movie::AddDefinition(Tag definition, std::uint16_t beforeId) {
-    auto at = tags.end();
-    for (auto it = tags.begin(); it != tags.end(); ++it) {
-        if (beforeId ? DefinedId(*it) == beforeId : it->code == TagShowFrame) {
-            at = it;
-            break;
+bool Movie::AddDefinition(Tag definition) {
+    std::size_t last = tags.size();
+    std::uint16_t lastId = 0;
+    for (std::size_t i = 0; i < tags.size(); ++i) {
+        if (const std::uint16_t id = DefinedId(tags[i])) {
+            last = i;
+            lastId = id;
         }
     }
-    if (at == tags.end()) return false;
-    tags.insert(at, std::move(definition));
+    const std::uint16_t newId = DefinedId(definition);
+    if (newId && newId <= lastId) return false; // would break the ascending order
+    std::size_t at;
+    if (last == tags.size()) {
+        // No definitions yet: before the first frame.
+        at = 0;
+        while (at < tags.size() && tags[at].code != TagShowFrame && tags[at].code != TagEnd && tags[at].code != 142) ++at;
+    } else {
+        at = last + 1;
+        // Keep the tags that belong to the last definition with it.
+        while (at < tags.size() && tags[at].payload.size() >= 2 && U16(tags[at].payload.data()) == lastId &&
+               (tags[at].code == 13 || tags[at].code == 62 || tags[at].code == 73 || tags[at].code == 74 ||
+                tags[at].code == 78 || tags[at].code == 88)) {
+            ++at;
+        }
+    }
+    tags.insert(tags.begin() + static_cast<std::ptrdiff_t>(at), std::move(definition));
     return true;
 }
 
@@ -374,13 +390,12 @@ std::uint16_t Movie::CloneSprite(std::uint16_t id) {
         Tag copy = *it;
         copy.payload[0] = static_cast<std::uint8_t>(newId);
         copy.payload[1] = static_cast<std::uint8_t>(newId >> 8);
-        tags.insert(it + 1, std::move(copy));
-        return newId;
+        return AddDefinition(std::move(copy)) ? newId : 0;
     }
     return 0;
 }
 
-std::uint16_t Movie::CreateSprite(int frames, std::uint16_t beforeId) {
+std::uint16_t Movie::CreateSprite(int frames) {
     if (frames < 1 || frames > 0xFFFF) return 0;
     const std::uint16_t id = AllocateId();
     if (!id) return 0;
@@ -392,7 +407,7 @@ std::uint16_t Movie::CreateSprite(int frames, std::uint16_t beforeId) {
     showFrame.code = TagShowFrame;
     sprite.children.assign(static_cast<std::size_t>(frames), showFrame);
     sprite.children.push_back(Tag{});
-    return AddDefinition(std::move(sprite), beforeId) ? id : 0;
+    return AddDefinition(std::move(sprite)) ? id : 0;
 }
 
 bool Movie::AddFrames(std::uint16_t spriteId, int count) {

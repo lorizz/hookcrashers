@@ -255,13 +255,13 @@ std::vector<std::uint8_t> BuildShape(std::uint16_t id, const std::vector<Polygon
     return w.out;
 }
 
-std::uint16_t AddShape(Movie& movie, const std::vector<Polygon>& polygons, std::uint16_t beforeId) {
+std::uint16_t AddShape(Movie& movie, const std::vector<Polygon>& polygons) {
     const std::uint16_t id = movie.AllocateId();
     if (!id) return 0;
     Tag tag;
     tag.code = 32; // DefineShape3 (RGBA)
     tag.payload = BuildShape(id, polygons);
-    return movie.AddDefinition(std::move(tag), beforeId) ? id : 0;
+    return movie.AddDefinition(std::move(tag)) ? id : 0;
 }
 
 std::vector<std::string> FunctionText(Movie& movie, const std::string& function, std::string& error) {

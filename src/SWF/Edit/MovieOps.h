@@ -38,8 +38,8 @@ struct Polygon {
     std::uint32_t rgba = 0xFFFFFFFF;
 };
 std::vector<std::uint8_t> BuildShape(std::uint16_t id, const std::vector<Polygon>& polygons);
-// Adds the shape before the definition of `beforeId` (0: first root frame); returns its id or 0.
-std::uint16_t AddShape(Movie& movie, const std::vector<Polygon>& polygons, std::uint16_t beforeId);
+// Adds the shape after the last definition; returns its id or 0.
+std::uint16_t AddShape(Movie& movie, const std::vector<Polygon>& polygons);
 
 // "index: text" lines of the function (index 0 = the DefineFunction itself).
 std::vector<std::string> FunctionText(Movie& movie, const std::string& function, std::string& error);

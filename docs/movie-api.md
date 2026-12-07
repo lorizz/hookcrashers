@@ -86,10 +86,10 @@ mods/MyMod/
 
 ```cpp
 const std::uint16_t badge = m.Import("icons.swf", "Badge");          // new id in the game movie
-const std::uint16_t star  = m.Import("icons.swf", "StarIcon", 0, "HCStar"); // also linkage "HCStar"
+const std::uint16_t star  = m.Import("icons.swf", "StarIcon", "HCStar");    // also linkage "HCStar"
 ```
 
-`Import(file, symbol, beforeId = 0, exportAs = nullptr)` copies the symbol and
+`Import(file, symbol, exportAs = nullptr)` copies the symbol and
 everything it uses: shapes (solid, gradient and bitmap fills), sprites with all
 their frames, placements, frame labels and code, bitmaps, fonts, static and
 dynamic texts, sounds. Each symbol gets a free id of the game movie; importing
@@ -111,9 +111,19 @@ Rules for the files:
 
 | Call | What it does |
 |---|---|
-| `Import(file, symbol, beforeId, exportAs)` | Imports a symbol from `graphics/<file>`; returns its new id or 0. |
-| `CreateSprite(frames, beforeId)` | A new empty sprite (movie clip) with `frames` frames. |
+| `Import(file, symbol, exportAs)` | Imports a symbol from `graphics/<file>`; returns its new id or 0. |
+| `CreateSprite(frames)` | A new empty sprite (movie clip) with `frames` frames. |
 | `AddFrames(sprite, count)` | Appends empty frames to a sprite. |
+
+How new definitions are stored (the engine depends on both):
+
+- **Ascending ids.** The game's movies define characters in ascending id
+  order and the engine needs it. Every new definition (import, `AddShape`,
+  `CreateSprite`, `CloneSprite`) takes the next free id and goes right after
+  the last definition; an imported symbol's parts come before it.
+- **Texture alignment.** The engine reads its texture tags (148) 32-byte
+  aligned by address. When a patched movie is rebuilt, padding tags (code
+  255, which the engine skips) keep every texture at its original alignment.
 
 Typical use: import a shape, place it in a game sprite with `AddPlacement`,
 or build a new sprite with `CreateSprite` + `AddPlacement` on each frame.
@@ -128,7 +138,7 @@ or build a new sprite with `CreateSprite` + `AddPlacement` on each frame.
 | `SetPlacementMatrix(sprite, index, matrix)` | Moves, scales or rotates a placement. |
 | `AddPlacement(sprite, frame, placement)` | Places a character on a free depth (returns it). |
 | `RemoveAtFrame(sprite, frame, depth)` | Removes a depth in a frame. |
-| `AddShape(polygons, count, beforeId)` | Adds a shape of solid-filled polygons (`0xRRGGBBAA`) built in code; returns its id. Prefer `Import` for real artwork. |
+| `AddShape(polygons, count)` | Adds a shape of solid-filled polygons (`0xRRGGBBAA`) built in code; returns its id. Prefer `Import` for real artwork. |
 
 Coordinates are in pixels. `mods/CriticalStat` is a complete example: it imports
 `graphics/critical_stat.swf` (`CritSegmentGlow`, `CritIcon`) into the level-up screen.

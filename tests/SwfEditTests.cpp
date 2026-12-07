@@ -72,6 +72,18 @@ Bytes Sprite(std::uint16_t id, const Bytes& timeline, int frames) {
 
 std::uint16_t U16At(const Bytes& p, std::size_t at) { return static_cast<std::uint16_t>(p[at] | (p[at + 1] << 8)); }
 
+// The engine needs top-level definitions in ascending id order.
+bool AscendingIds(const Edit::Movie& movie) {
+    int last = 0;
+    for (const Edit::Tag& tag : movie.tags) {
+        if (!Edit::IsDefinition(tag.code) || tag.payload.size() < 2) continue;
+        const int id = tag.payload[0] | (tag.payload[1] << 8);
+        if (id <= last) return false;
+        last = id;
+    }
+    return true;
+}
+
 void ImportTests() {
     // Library: bitmap 5, shape 7 filled with bitmap 5, sprite 9 placing 7 in two frames, a scaling grid for 9.
     const Bytes bitmap = {5, 0, 5, 1, 0, 1, 0, 0x78, 0x9C, 0x63, 0, 0, 0, 1, 0, 1};
@@ -102,11 +114,12 @@ void ImportTests() {
     Edit::Movie target;
     Check(target.Parse(targetBytes.data(), targetBytes.size(), error, 0), "target parses");
     Edit::ImportMap imported;
-    const std::uint16_t thing = Edit::ImportSymbol(target, library, 9, imported, 0, "HCThing", error);
+    const std::uint16_t thing = Edit::ImportSymbol(target, library, 9, imported, "HCThing", error);
     Check(thing != 0, "sprite imported: " + error);
     Check(imported.size() == 3 && imported.at(9) == thing, "dependencies imported");
     const std::uint16_t newBitmap = imported.at(5), newShape = imported.at(7);
-    Check(newBitmap > 1 && newShape > 1 && newBitmap != newShape && thing != newShape, "fresh ids");
+    Check(newBitmap == 2 && newShape == 3 && thing == 4, "dependencies take the lower ids");
+    Check(AscendingIds(target), "ascending ids after import");
     Check(U16At(target.FindDefinition(newShape)->payload, 5) == newBitmap, "bitmap fill remapped");
     const Edit::Tag* sprite = target.FindSprite(thing);
     Check(sprite && U16At(sprite->children[0].payload, 3) == newShape && U16At(sprite->children[2].payload, 3) == newShape,
@@ -117,7 +130,7 @@ void ImportTests() {
     for (const Edit::Tag& tag : target.tags) codes.push_back(tag.code);
     Check((codes == std::vector<std::uint16_t>{32, 20, 32, 39, 78, 56, 1, 0}), "definition order");
     Check(U16At(target.tags[4].payload, 0) == thing && U16At(target.tags[5].payload, 2) == thing, "grid and export ids");
-    Check(Edit::ImportSymbol(target, library, 9, imported, 0, "", error) == thing && target.tags.size() == 8,
+    Check(Edit::ImportSymbol(target, library, 9, imported, "", error) == thing && target.tags.size() == 8,
           "second import reuses the symbol");
 
     const std::uint16_t empty = target.CreateSprite(3);
@@ -126,6 +139,8 @@ void ImportTests() {
     Edit::Placement place;
     place.characterId = newShape;
     Check(target.AddPlacement(empty, 5, place), "placement in a new frame");
+    const std::uint16_t clone = target.CloneSprite(thing);
+    Check(clone == empty + 1 && AscendingIds(target), "clone keeps ascending ids");
     Check(!target.AddFrames(0, 1), "root frames refused");
     const Bytes out = target.Serialize();
     Edit::Movie again;
@@ -137,7 +152,7 @@ void ImportTests() {
     Edit::Library morph;
     Check(morph.Load(morphLibrary.data(), morphLibrary.size(), error), "morph library loads");
     Edit::ImportMap none;
-    Check(!Edit::ImportSymbol(target, morph, 3, none, 0, "", error) && error.find("morph") != std::string::npos,
+    Check(!Edit::ImportSymbol(target, morph, 3, none, "", error) && error.find("morph") != std::string::npos,
           "morph shapes refused");
 }
 
@@ -168,7 +183,7 @@ void RealImports(const char* dir) {
         for (const Edit::Tag& tag : library.movie.tags) {
             if (tag.code != Edit::TagDefineSprite) continue;
             const std::uint16_t id = U16At(tag.payload, 0);
-            if (Edit::ImportSymbol(target, library, id, imported, 0, "", error)) {
+            if (Edit::ImportSymbol(target, library, id, imported, "", error)) {
                 ++sprites;
             } else {
                 Check(error.rfind("unsupported", 0) == 0, name + " sprite " + std::to_string(id) + ": " + error);
@@ -176,6 +191,7 @@ void RealImports(const char* dir) {
             }
         }
         definitions += static_cast<int>(imported.size());
+        Check(AscendingIds(target), name + " imports keep ascending ids");
         const Bytes out = target.Serialize();
         Edit::Movie again;
         Check(again.Parse(out.data(), out.size(), error, 0), name + " imports re-parse: " + error);

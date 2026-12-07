@@ -176,9 +176,9 @@ using HookCrashers::SWF::MoviePatches::Fail;
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieSetPlacementMatrix=_HookCrashers_MovieSetPlacementMatrix@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieAddPlacement=_HookCrashers_MovieAddPlacement@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieRemoveAtFrame=_HookCrashers_MovieRemoveAtFrame@16")
-#pragma comment(linker, "/EXPORT:HookCrashers_MovieAddShape=_HookCrashers_MovieAddShape@16")
-#pragma comment(linker, "/EXPORT:HookCrashers_MovieImport=_HookCrashers_MovieImport@20")
-#pragma comment(linker, "/EXPORT:HookCrashers_MovieCreateSprite=_HookCrashers_MovieCreateSprite@12")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieAddShape=_HookCrashers_MovieAddShape@12")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieImport=_HookCrashers_MovieImport@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MovieCreateSprite=_HookCrashers_MovieCreateSprite@8")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieAddFrames=_HookCrashers_MovieAddFrames@12")
 
 extern "C" {
@@ -306,8 +306,7 @@ __declspec(dllexport) bool __stdcall HookCrashers_MovieRemoveAtFrame(HookCrasher
     return m->movie.AddRemoval(spriteId, frame, depth) || Fail(m, "sprite or frame not found");
 }
 
-__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* m, const HookCrashersPolygon* polygons, int count,
-                                                  std::uint16_t beforeId) {
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCrashersMovie* m, const HookCrashersPolygon* polygons, int count) {
     if (!m || !polygons || count <= 0) return Fail(m, "missing argument"), 0;
     std::vector<Ops::Polygon> list;
     for (int i = 0; i < count; ++i) {
@@ -316,13 +315,13 @@ __declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieAddShape(HookCra
         for (std::uint32_t k = 0; k < polygons[i].pointCount * 2 && polygons[i].points; ++k) p.points.push_back(polygons[i].points[k]);
         list.push_back(std::move(p));
     }
-    const std::uint16_t id = Ops::AddShape(m->movie, list, beforeId);
+    const std::uint16_t id = Ops::AddShape(m->movie, list);
     if (!id) m->error = "could not add the shape";
     return id;
 }
 
 __declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieImport(HookCrashersMovie* m, const char* file, const char* symbol,
-                                                std::uint16_t beforeId, const char* exportAs) {
+                                                const char* exportAs) {
     using HookCrashers::SWF::Edit::Library;
     if (!m) return 0;
     if (!file || !*file || !symbol || !*symbol) {
@@ -366,15 +365,15 @@ __declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieImport(HookCrash
                     (names.empty() ? "none" : names) + "; use #<id> for unnamed symbols)");
         return 0;
     }
-    const std::uint16_t newId = HookCrashers::SWF::Edit::ImportSymbol(m->movie, *library, id, m->imported[path], beforeId,
+    const std::uint16_t newId = HookCrashers::SWF::Edit::ImportSymbol(m->movie, *library, id, m->imported[path],
                                                                       exportAs ? exportAs : "", m->error);
     if (!newId) m->error = name + " '" + symbol + "': " + m->error;
     return newId;
 }
 
-__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* m, int frames, std::uint16_t beforeId) {
+__declspec(dllexport) std::uint16_t __stdcall HookCrashers_MovieCreateSprite(HookCrashersMovie* m, int frames) {
     if (!m) return 0;
-    const std::uint16_t id = m->movie.CreateSprite(frames, beforeId);
+    const std::uint16_t id = m->movie.CreateSprite(frames);
     if (!id) Fail(m, "cannot create a sprite with " + std::to_string(frames) + " frame(s)");
     return id;
 }

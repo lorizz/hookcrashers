@@ -34,11 +34,12 @@ private:
 using ImportMap = std::map<std::uint16_t, std::uint16_t>;
 
 // Imports `id` and its dependencies (skipping ones already in `imported`).
-// Definitions go before the target tag defining `beforeId` (0: before the
-// first frame). With `exportAs`, an ExportAssets tag names the new symbol.
+// Dependencies come first, and every definition gets the next id after the
+// last one of the movie, so ids stay in ascending order as the engine needs.
+// With `exportAs`, an ExportAssets tag names the new symbol.
 // Returns the new id, or 0 with `error` set (the movie may then be partly
 // changed: callers restore their copy).
 std::uint16_t ImportSymbol(Movie& target, const Library& library, std::uint16_t id, ImportMap& imported,
-                           std::uint16_t beforeId, const std::string& exportAs, std::string& error);
+                           const std::string& exportAs, std::string& error);
 
 } // namespace HookCrashers::SWF::Edit

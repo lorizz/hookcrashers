@@ -15,6 +15,20 @@ using namespace HookCrashers::SWF;
 using Bytes = std::vector<std::uint8_t>;
 
 namespace {
+// The engine needs top-level definitions in ascending id order.
+bool AscendingIds(const Edit::Movie& movie) {
+    int last = 0;
+    for (const Edit::Tag& tag : movie.tags) {
+        if (!Edit::IsDefinition(tag.code) || tag.payload.size() < 2) continue;
+        const int id = tag.payload[0] | (tag.payload[1] << 8);
+        if (id <= last) return false;
+        last = id;
+    }
+    return true;
+}
+}
+
+namespace {
 int g_checks = 0;
 void Check(bool good, const std::string& message) {
     ++g_checks;
@@ -83,7 +97,7 @@ struct EditMovie {
     bool RemoveAtFrame(std::uint16_t s, int frame, std::uint16_t depth) { return movie.AddRemoval(s, frame, depth); }
     int FrameCount(std::uint16_t s) { return movie.FrameCount(s); }
     std::uint16_t CloneSprite(std::uint16_t id) { return movie.CloneSprite(id); }
-    std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count, std::uint16_t before) {
+    std::uint16_t AddShape(const HookCrashersPolygon* polygons, int count) {
         std::vector<Edit::Polygon> list;
         for (int i = 0; i < count; ++i) {
             Edit::Polygon p;
@@ -91,11 +105,11 @@ struct EditMovie {
             p.points.assign(polygons[i].points, polygons[i].points + polygons[i].pointCount * 2);
             list.push_back(p);
         }
-        return Edit::AddShape(movie, list, before);
+        return Edit::AddShape(movie, list);
     }
     std::map<std::string, Edit::Library> libraries;
     std::map<std::string, Edit::ImportMap> imported;
-    std::uint16_t Import(const char* file, const char* symbol, std::uint16_t before = 0, const char* exportAs = nullptr) {
+    std::uint16_t Import(const char* file, const char* symbol, const char* exportAs = nullptr) {
         auto it = libraries.find(file);
         if (it == libraries.end()) {
             Edit::Library library;
@@ -104,7 +118,7 @@ struct EditMovie {
         }
         const std::uint16_t id = it->second.Find(symbol);
         if (!id) { error = std::string("no symbol ") + symbol; return 0; }
-        return Edit::ImportSymbol(movie, it->second, id, imported[file], before, exportAs ? exportAs : "", error);
+        return Edit::ImportSymbol(movie, it->second, id, imported[file], exportAs ? exportAs : "", error);
     }
 };
 
@@ -146,6 +160,7 @@ int main() {
         if (!ok) std::printf("main step failed: %s\n", m.failedStep.c_str());
         Check(ok, "main patched");
         Edit::Movie again = Reload(m, "main");
+        Check(AscendingIds(again), "main keeps ascending ids");
         const std::string damage = Text(again, "f_Damage");
         Check(damage.find("'weapon_critical'") == std::string::npos, "vanilla crit gone");
         Check(damage.find("Push 1, 'f_HCCrit'") != std::string::npos, "f_HCCrit called");
@@ -170,6 +185,7 @@ int main() {
         if (!ok) std::printf("map step failed: %s\n", m.failedStep.c_str());
         Check(ok, "map patched");
         Edit::Movie again = Reload(m, "map_new");
+        Check(AscendingIds(again), "map_new keeps ascending ids");
         // The engine reads texture tags (148) 32-byte aligned by address: the
         // patched movie must keep each one's alignment for any buffer address.
         std::vector<const Edit::Tag*> original;

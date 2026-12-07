@@ -84,13 +84,15 @@ public:
     Tag* FindDefinition(std::uint16_t id);
     Tag* FindSprite(std::uint16_t id);
     std::uint16_t AllocateId();
-    // Inserts `definition` (its id already set) before the top-level tag that
-    // defines `beforeId`, or before the first root ShowFrame when 0.
-    bool AddDefinition(Tag definition, std::uint16_t beforeId = 0);
-    // Copies a DefineSprite under a new id (inserted after the original).
+    // The engine needs definitions in ascending id order: `definition` (with
+    // an id from AllocateId) goes right after the last top-level definition
+    // and the tags attached to it. Non-definition tags (exports, scaling
+    // grids) go to the same place, after the definitions added before them.
+    bool AddDefinition(Tag definition);
+    // Copies a DefineSprite under a new id (added like AddDefinition).
     std::uint16_t CloneSprite(std::uint16_t id);
-    // New empty sprite with `frames` frames (inserted like AddDefinition).
-    std::uint16_t CreateSprite(int frames, std::uint16_t beforeId = 0);
+    // New empty sprite with `frames` frames.
+    std::uint16_t CreateSprite(int frames);
     // Appends `count` empty frames to a sprite (not the root timeline).
     bool AddFrames(std::uint16_t spriteId, int count);
 

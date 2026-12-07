@@ -438,7 +438,7 @@ bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
     const std::uint16_t rowSprite = row[3].characterId;
     const std::uint16_t critRow = m.CloneSprite(rowSprite);
     if (!Check(m, critRow != 0, "row clone")) return false;
-    const std::uint16_t glowShape = m.Import(kGraphics, "CritSegmentGlow", critRow);
+    const std::uint16_t glowShape = m.Import(kGraphics, "CritSegmentGlow");
     if (!Check(m, glowShape != 0, "glow graphic")) return false;
     for (int point = 3; point <= 24; point += 3) {
         char segment[8];
@@ -453,7 +453,7 @@ bool PatchStatScreenLayout(M& m, const Layout& layout = {}) {
         if (!Check(m, m.AddPlacement(critRow, 1, g) != 0, "glow")) return false;
     }
 
-    const std::uint16_t iconShape = m.Import(kGraphics, "CritIcon", screen);
+    const std::uint16_t iconShape = m.Import(kGraphics, "CritIcon");
     if (!Check(m, iconShape != 0, "icon graphic")) return false;
 
     const double y = layout.firstRowY + 4 * layout.rowSpacing;

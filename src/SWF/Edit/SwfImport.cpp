@@ -248,9 +248,8 @@ const char* Unsupported(std::uint16_t code) {
 
 class Importer {
 public:
-    Importer(Movie& target, const Library& library, ImportMap& imported, std::uint16_t beforeId, std::string& error)
-        : m_target(target), m_library(library), m_imported(imported), m_beforeId(beforeId), m_error(error),
-          m_next(target.AllocateId()) {}
+    Importer(Movie& target, const Library& library, ImportMap& imported, std::string& error)
+        : m_target(target), m_library(library), m_imported(imported), m_error(error) {}
 
     std::uint16_t Import(std::uint16_t id) {
         const auto known = m_imported.find(id);
@@ -258,20 +257,22 @@ public:
         const Tag* source = Definition(id);
         if (!source) return Fail("character " + std::to_string(id) + " is not defined in the library");
         if (const char* what = Unsupported(source->code)) return Fail(std::string("unsupported: ") + what);
-        if (!m_next) return Fail("the movie has no free character ids");
+        if (!m_active.insert(id).second) return Fail("character " + std::to_string(id) + " contains itself");
 
-        const std::uint16_t newId = m_next++;
-        m_imported[id] = newId;
+        // Dependencies first: they take the lower ids.
         Tag copy = *source;
-        Put16(copy.payload, 0, newId);
         if (!RemapDependencies(copy)) return 0;
-
-        if (!m_target.AddDefinition(copy, m_beforeId)) return Fail("no place to insert the definition");
+        m_active.erase(id);
+        const std::uint16_t newId = m_target.AllocateId();
+        if (!newId) return Fail("the movie has no free character ids");
+        Put16(copy.payload, 0, newId);
+        if (!m_target.AddDefinition(copy)) return Fail("cannot add the definition");
+        m_imported[id] = newId;
         for (const Tag& tag : m_library.movie.tags) {
             if (!IsAttachment(tag.code) || tag.payload.size() < 2 || Get16(tag.payload, 0) != id) continue;
             Tag attached = tag;
             Put16(attached.payload, 0, newId);
-            if (!m_target.AddDefinition(attached, m_beforeId)) return Fail("no place to insert a tag");
+            if (!m_target.AddDefinition(attached)) return Fail("cannot add a tag");
         }
         return newId;
     }
@@ -333,9 +334,8 @@ private:
     Movie& m_target;
     const Library& m_library;
     ImportMap& m_imported;
-    std::uint16_t m_beforeId;
     std::string& m_error;
-    std::uint16_t m_next;
+    std::set<std::uint16_t> m_active; // being imported (cycle check)
 };
 
 } // namespace
@@ -403,9 +403,9 @@ std::vector<std::string> Library::Symbols() const {
 }
 
 std::uint16_t ImportSymbol(Movie& target, const Library& library, std::uint16_t id, ImportMap& imported,
-                           std::uint16_t beforeId, const std::string& exportAs, std::string& error) {
+                           const std::string& exportAs, std::string& error) {
     error.clear();
-    Importer importer(target, library, imported, beforeId, error);
+    Importer importer(target, library, imported, error);
     const std::uint16_t newId = importer.Import(id);
     if (!newId) return 0;
     if (!exportAs.empty()) {
@@ -414,7 +414,7 @@ std::uint16_t ImportSymbol(Movie& target, const Library& library, std::uint16_t 
         tag.payload = {1, 0, static_cast<std::uint8_t>(newId), static_cast<std::uint8_t>(newId >> 8)};
         tag.payload.insert(tag.payload.end(), exportAs.begin(), exportAs.end());
         tag.payload.push_back(0);
-        if (!target.AddDefinition(tag, beforeId)) {
+        if (!target.AddDefinition(tag)) {
             error = "cannot add the export name";
             return 0;
         }
