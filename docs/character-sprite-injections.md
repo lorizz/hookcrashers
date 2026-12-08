@@ -177,5 +177,6 @@ frame dell'addon. Un unico file da distribuire e da aprire in Flash/JPEXS.
 - Menu: il nativo manda la scheda (#357) e l'icona (#47) al frame `p` (Classic)
   o `p + 100` (Fresh); i frame Fresh degli addon sono inseriti dopo il 132 (gli
   slot workshop seguono), quelli Classic sono `33 + k`.
-- Esempio (mod Lee Mirea): `examples/mods/LeeMirea/tools/MakeTestCharacter.cpp` prende tutti i pezzi
-  del Green Knight dagli SWF del gioco e li ricolora viola (Purple Knight).
+- Mod Lee Mirea: `mods/LeeMirea/tools/MakeCharacter.cpp` prende tutti i pezzi
+  del Green Knight dagli SWF del gioco e li ricolora viola; il ritratto viene da
+  `art/portrait.svg`, convertito in forme vettoriali da `tools/svg2swf.py`.

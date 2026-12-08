@@ -1,8 +1,8 @@
 id: hookcrashers.lee_mirea
 name: Lee Mirea
-description: Example mod with one addon character (Fresh only), Lee Mirea.
+description: Adds Lee Mirea, an addon character (Fresh only).
 author: HookCrashers
-version: 0.2.0
+version: 1.0.0
 hookcrashers_version: ">=5.4.0"
 dependencies: []
 entrypoints:

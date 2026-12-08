@@ -117,6 +117,15 @@ jobs:
           Copy-Item mods/CriticalStat/graphics criticalstat-package/CriticalStat/graphics -Recurse
           Compress-Archive -Path criticalstat-package/CriticalStat -DestinationPath CriticalStat-mod.zip -Force
 
+      - name: Package Lee Mirea mod
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force leemirea-package/LeeMirea | Out-Null
+          Copy-Item mods/LeeMirea/manifest.yaml,mods/LeeMirea/localizations.json leemirea-package/LeeMirea/
+          Copy-Item mods/LeeMirea/scripts,mods/LeeMirea/characters leemirea-package/LeeMirea/ -Recurse
+          Compress-Archive -Path leemirea-package/LeeMirea -DestinationPath LeeMirea-mod.zip -Force
+
       - name: Upload ASI artifact
         uses: actions/upload-artifact@v4
         with:
@@ -128,6 +137,7 @@ jobs:
             HookCrashers-v5-dropin.zip
             HookCrashers-SDK-Win32.zip
             CriticalStat-mod.zip
+            LeeMirea-mod.zip
           if-no-files-found: error
 
   publish-channel:

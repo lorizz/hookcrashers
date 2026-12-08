@@ -1,16 +1,17 @@
 // Writes characters/lee_mirea/character.swf: every piece of the Green
 // Knight (body parts in Fresh and Classic, HUD, select and map portraits)
-// taken from the game movies with the green turned purple. It exercises every
-// symbol of docs/character-sprite-injections.md.
+// taken from the game movies with the green turned purple, plus the Lee Mirea
+// portrait (art/portrait.svg) for the select, map and menu cards.
 //
-//   clang++ -std=c++17 -I../../../src tools/MakeTestCharacter.cpp ../../../src/SWF/CharacterSprites.cpp \
-//       ../../../src/SWF/Edit/*.cpp -lz -o make-test-character
-//   ./make-test-character <folder with the movie_*.cok6.swf dumps> characters/lee_mirea/character.swf [portrait.jpg|portrait.swf]
-// With a JPEG, the Fresh select and map portraits are that picture (a shape
-// with a bitmap fill, DefineBitsJPEG3), stretched over the vanilla portrait.
-// The engine does not draw bitmap fills: use a SWF instead, whose
-// portrait_fresh, map_fresh, menu_fresh and menu_icon symbols (vector art)
-// are copied.
+// From mods/LeeMirea:
+//   python3 tools/svg2swf.py art/portrait.svg portrait.swf
+//   clang++ -std=c++17 -I../../src tools/MakeCharacter.cpp ../../src/SWF/CharacterSprites.cpp \
+//       ../../src/SWF/Edit/*.cpp -lz -o make-character
+//   ./make-character <folder with the movie_*.cok6.swf dumps> characters/lee_mirea/character.swf portrait.swf
+// The portrait SWF gives the portrait_fresh, map_fresh, menu_fresh and
+// menu_icon symbols (vector art; the engine does not draw bitmap fills). A
+// JPEG also works for a quick test: it is stretched over the vanilla portrait
+// as a bitmap fill, which the engine leaves blank.
 // Dumps (uncompressed): movie_player_new, movie_player, movie_main, movie_lobby,
 // movie_map (Classic), movie_map_new, movie_menu.
 #include "SWF/CharacterSprites.h"
