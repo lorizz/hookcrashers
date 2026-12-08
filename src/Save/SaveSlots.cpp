@@ -16,10 +16,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
 
@@ -398,12 +399,12 @@ void RunCloudDeleteList() {
     if (!length || length >= MAX_PATH) return;
     std::string path(exe, length);
     path = path.substr(0, path.find_last_of("\\/") + 1) + "HookCrashers.cloud-delete.txt";
-    FILE* file = std::fopen(path.c_str(), "rb");
-    if (!file) return;
     std::string text;
-    char buffer[512];
-    for (std::size_t read; (read = std::fread(buffer, 1, sizeof(buffer), file)) > 0;) text.append(buffer, read);
-    std::fclose(file);
+    {
+        std::ifstream file(path, std::ios::binary);
+        if (!file) return;
+        text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
     if (!DeleteFileA(path.c_str())) {
         // Never run the same deletions twice: without removing the list, do nothing.
         Core::Logger::Error("SaveSlots: cannot remove %s; cloud delete list ignored", path.c_str());
