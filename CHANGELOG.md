@@ -20,7 +20,7 @@ release notes.
 
 - **Saves with character fields stay valid:** with a record size that is not a multiple of 8 the save size was odd, and the game (which encrypts 8-byte blocks, rounding the last one up) cut the end of the file: the checksum broke and the slot reset on every launch. The keybinds now start at a multiple of 8 (no change for saves without fields), and saves written by the earlier 5.4.0 builds are repaired when the slot loads.
 
-- **Classic addon portraits:** the Classic character select shows character p at portrait frame p + 3, but addon portraits were written one frame early (into Painter Jr.'s slot, which the game hides in Classic), so an addon showed an empty portrait. They now start at frame 36.
+- **Classic character select with addons:** Classic has 31 vanilla characters (Painter Jr. is Fresh only). With addon characters the Classic selectors scan further, and an unlocked Painter Jr. was listed with an empty portrait (the addon showed the empty one before that, since its portrait was one frame early). Painter Jr. is now skipped in Classic graphics, and addon portraits are at frame 36 (character id + 3).
 
 - The DLC unlock mirror wrote the workshop characters at a fixed offset, which fell into the addon character records when addon characters were installed.
 

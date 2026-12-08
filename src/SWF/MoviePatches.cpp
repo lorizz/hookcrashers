@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -35,6 +36,7 @@ struct Registration {
     void* userData = nullptr;
     std::string owner;
     std::string directory; // mod folder, for graphics/
+    std::function<bool(Edit::Movie&, std::string&)> builtin; // instead of `patch`
 };
 
 std::mutex g_mutex;
@@ -94,6 +96,20 @@ void FromPlacement(const Edit::Placement& p, HookCrashersPlacement& out) {
 
 } // namespace
 
+void RegisterBuiltin(const std::string& movie, const std::string& owner,
+                     std::function<bool(Edit::Movie&, std::string&)> edit) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const std::string name = MovieName(movie);
+    for (const Registration& r : g_patches) {
+        if (r.builtin && r.movie == name && r.owner == owner) return;
+    }
+    Registration r;
+    r.movie = name;
+    r.owner = owner;
+    r.builtin = std::move(edit);
+    g_patches.push_back(std::move(r));
+}
+
 bool HasPatches() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return !g_patches.empty();
@@ -137,7 +153,7 @@ bool Apply(SWFScene* scene, const std::string& path, std::vector<std::unique_ptr
         handle.modDirectory = r.directory;
         bool ok = false;
         try {
-            ok = r.patch(&handle, r.userData);
+            ok = r.builtin ? r.builtin(handle.movie, handle.error) : r.patch(&handle, r.userData);
         } catch (...) {
             handle.error = "exception in the patch callback";
         }
