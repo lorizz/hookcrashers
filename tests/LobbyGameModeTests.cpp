@@ -102,11 +102,5 @@ int main() {
     Check(!ReadLocalGameMode(unknown),"missing config map unavailable");
     VirtualFree(image,0,MEM_RELEASE); NativeDB::SetGameBase(0);
     std::puts("PASS production sender, native fallback, read-only config access and invalid-state handling");
-    {
-        LobbyGameMode mode; *modeValue=0;
-        Check(ReadLocalLobbyGameMode(mode) && mode==LobbyGameMode::Classic,"public mode reader");
-        Check(IsHiddenInClassic(31) && !IsHiddenInClassic(30) && !IsHiddenInClassic(32),"Painter Jr. hidden in Classic only");
-        std::puts("PASS Classic hides Painter Jr. (fresh-only vanilla character)");
-    }
     std::puts("ALL OFFLINE LOBBY MODE TESTS PASSED (no game launched)");
 }

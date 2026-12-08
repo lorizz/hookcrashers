@@ -555,6 +555,17 @@ int Movie::PlacementCount(std::uint16_t spriteId) {
                                           [](const Tag& t) { return t.code == TagPlaceObject2; }));
 }
 
+int Movie::PlacementFrameAt(std::uint16_t spriteId, int index) {
+    std::vector<Tag>* timeline = Timeline(spriteId);
+    if (!timeline || index < 0) return 0;
+    int frame = 1;
+    for (const Tag& tag : *timeline) {
+        if (tag.code == TagShowFrame) ++frame;
+        else if (tag.code == TagPlaceObject2 && index-- == 0) return frame;
+    }
+    return 0;
+}
+
 bool Movie::PlacementAt(std::uint16_t spriteId, int index, Placement& out) {
     Tag* tag = NthPlacement(Timeline(spriteId), index);
     return tag && ParsePlacement(tag->payload, out);

@@ -107,6 +107,7 @@ struct EditMovie {
     }
     bool SetPlacementMatrix(std::uint16_t s, int i, const HookCrashersMatrix& m) { return movie.SetPlacementMatrixAt(s, i, Convert(m)); }
     bool SetPlacementName(std::uint16_t s, int i, const char* name) { return movie.SetPlacementNameAt(s, i, name); }
+    int PlacementFrame(std::uint16_t s, int i) { return movie.PlacementFrameAt(s, i); }
     bool SetPlacementCharacter(std::uint16_t s, int i, std::uint16_t id) { return movie.SetPlacementCharacterAt(s, i, id); }
     std::uint16_t AddPlacement(std::uint16_t s, int frame, const HookCrashersPlacement& in) {
         Edit::Placement p;
@@ -262,7 +263,24 @@ int main() {
             Check(again.FindPlacement(screen, item, q), std::string("row item ") + item);
         }
         Check(stat.find("'f_HCStatRows'") != std::string::npos, "scroll calls");
-        for (const char* item : {"hc_row1_0", "hc_row3_0", "hc_row4_0", "hc_row5_0", "hc_up", "hc_down"}) {
+        {
+            // The arrows: in the root, above the screen border, one per stat screen.
+            int arrowSets = 0;
+            for (int i = 0, n = again.PlacementCount(0); i < n; ++i) {
+                Edit::Placement q;
+                if (!again.PlacementAt(0, i, q) || q.name.rfind("hc_arrows_stats", 0) != 0) continue;
+                ++arrowSets;
+                std::printf("arrows %s depth=%u frame=%d x=%.2f\n", q.name.c_str(), q.depth, again.PlacementFrameAt(0, i), q.matrix.translateX);
+                Edit::Placement down, up, dialog;
+                Check(again.FindPlacement(q.characterId, "down", down) && again.FindPlacement(q.characterId, "up", up),
+                      "arrow set has down and up");
+                Check(again.FindPlacement(0, "areyousure", dialog) && q.depth < dialog.depth && q.depth > 1941,
+                      "arrows above the border, below the dialog (" + std::to_string(q.depth) + ")");
+            }
+            Check(arrowSets == 6, "arrows for stats, stats2 and the four group screens (" + std::to_string(arrowSets) + ")");
+            Check(Text(again, "f_HCStatArrows").find("'hc_arrows_'") != std::string::npos, "arrows helper");
+        }
+        for (const char* item : {"hc_row1_0", "hc_row3_0", "hc_row4_0", "hc_row5_0"}) {
             Edit::Placement q;
             Check(again.FindPlacement(screen, item, q) && again.FrameCount(q.characterId) >= 1,
                   std::string(item) + " is a sprite (code can move it)");

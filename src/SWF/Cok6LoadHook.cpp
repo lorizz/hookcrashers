@@ -47,6 +47,10 @@ constexpr std::uint8_t kActionDefineFunction2 = 0x8E;
 constexpr std::uint8_t kActionDefineFunction = 0x9B;
 constexpr std::uint16_t kLobbyPortraitSpriteId = 180;
 constexpr int kClassicCloneSourceFrame = 34;
+// The Classic selector shows character p (1-based) at frame p + 3: frames 4..34
+// are the 31 Classic characters, frame 35 (Painter Jr., Fresh only, hidden in
+// Classic by the game) removes the portrait. Addons start at p = 33: frame 36.
+constexpr int kClassicFirstAddonFrame = 36;
 constexpr int kFreshCloneSourceFrame = 135;
 
 using SWFSceneParseHeaderFn = int(__thiscall*)(int scene);
@@ -884,7 +888,7 @@ bool PatchLobbyPortraitSpritePayload(const std::uint8_t* payload,
 
     const std::size_t originalFrameCount = frames.size();
     const std::size_t classicSourceIndex = static_cast<std::size_t>(kClassicCloneSourceFrame - 1);
-    const std::size_t classicFirstTargetIndex = classicSourceIndex + 1;
+    const std::size_t classicFirstTargetIndex = static_cast<std::size_t>(kClassicFirstAddonFrame - 1);
     if (!injection.classicShapeIds.empty()) {
         const std::size_t removeTargetIndex = classicFirstTargetIndex + injection.classicShapeIds.size();
         if (classicSourceIndex >= frames.size() || removeTargetIndex >= frames.size()) {
@@ -895,7 +899,11 @@ bool PatchLobbyPortraitSpritePayload(const std::uint8_t* payload,
             return false;
         }
 
-        const SpriteFrame removeFrame = frames[classicFirstTargetIndex];
+        // Painter Jr.'s frame (never shown in Classic) keeps the last Classic
+        // portrait so the addon frames move an object, as the vanilla frames do;
+        // its removal follows the addons.
+        const SpriteFrame removeFrame = frames[classicSourceIndex + 1];
+        frames[classicSourceIndex + 1] = frames[classicSourceIndex];
         std::vector<SpriteFrame> classicFrames;
         classicFrames.reserve(injection.classicShapeIds.size());
         for (std::uint16_t shapeId : injection.classicShapeIds) {
@@ -909,7 +917,8 @@ bool PatchLobbyPortraitSpritePayload(const std::uint8_t* payload,
             frames[classicFirstTargetIndex + i] = std::move(classicFrames[i]);
         }
         frames[removeTargetIndex] = removeFrame;
-        Core::Logger::Info("Lobby classic portraits inserted after frame 34 count=%u frameCountUnchanged=%u",
+        Core::Logger::Info("Lobby classic portraits written from frame %d count=%u frameCountUnchanged=%u",
+                           kClassicFirstAddonFrame,
                            static_cast<unsigned int>(injection.classicShapeIds.size()),
                            static_cast<unsigned int>(frames.size()));
     }

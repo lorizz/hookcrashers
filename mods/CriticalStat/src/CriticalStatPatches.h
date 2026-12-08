@@ -481,6 +481,28 @@ struct StatRows {
 // f_HCStatMove(c, d, v): c._y = (its laid-out y) + d; c._visible = v.
 // f_HCStatRow(z, r, d, v): the same for row r of screen z and its items.
 inline const char* kScrollHelpers = R"(
+// f_HCStatArrows(z, d): the scroll arrows of screen z (root clip
+// 'hc_arrows_<screen name>', above the screen border): d 1 = down, 2 = up, 0 = none.
+DefineFunction2 f_HCStatArrows(z@r1, d@r2) regs=4 flags=0x2A
+    Push r1, '_parent'
+    GetMember
+    Push 'hc_arrows_', r1, '_name'
+    GetMember
+    Add2
+    GetMember
+    StoreRegister r3
+    Pop
+    Push r3, 'down'
+    GetMember
+    Push '_visible', r2, 1
+    Equals2
+    SetMember
+    Push r3, 'up'
+    GetMember
+    Push '_visible', r2, 2
+    Equals2
+    SetMember
+EndFunction
 DefineFunction2 f_HCStatMove(c@r1, d@r2, v@r3) regs=4 flags=0x2A
     Push r1, 'hcy'
     GetMember
@@ -548,10 +570,8 @@ inline std::string StatRowsFunction(const StatRows& rows) {
                           visible ? "true" : "false", delta, r);
             code += line;
         }
-        code += first == 1 ? "    Push r1, 'hc_down'\n    GetMember\n    Push '_visible', true\n    SetMember\n"
-                             "    Push r1, 'hc_up'\n    GetMember\n    Push '_visible', false\n    SetMember\n"
-                           : "    Push r1, 'hc_down'\n    GetMember\n    Push '_visible', false\n    SetMember\n"
-                             "    Push r1, 'hc_up'\n    GetMember\n    Push '_visible', true\n    SetMember\n";
+        code += first == 1 ? "    Push 1, r1, 2, 'f_HCStatArrows'\n    CallFunction\n    Pop\n"
+                           : "    Push 2, r1, 2, 'f_HCStatArrows'\n    CallFunction\n    Pop\n";
         return code;
     };
     return std::string(R"(
@@ -588,12 +608,15 @@ inline const char* kScrollInit =
     // The red row frame.
     "Push 3, 1, r2, 'critical'\nGetMember\nPush 'icon'\nGetMember\nPush 'gotoAndStop'\nCallMethod\nPop";
 inline const char* kScrollMove = "Push r2, 1, 'f_HCStatRows'\nCallFunction\nPop";
+// First thing in f_InitStatScreen: no arrows (a screen without a player stays blank).
+inline const char* kArrowsHidden = "Push 0, r2, 2, 'f_HCStatArrows'\nCallFunction\nPop";
 
 template <class M>
 bool PatchStatScreenScroll(M& m, const StatRows& rows) {
     return Check(m, m.Append("f_InitStatScreen", kScrollHelpers), "scroll helpers") &&
            Check(m, m.Append("f_InitStatScreen", StatRowsFunction(rows).c_str()), "scroll function") &&
            // Before each highlight move: the highlight then follows the moved row.
+           Check(m, m.Insert("f_InitStatScreen", "", 0, 0, kArrowsHidden), "arrows hidden") &&
            Check(m, m.Insert("f_InitStatScreen", kHighlightMove, 1, 0, kScrollInit), "scroll init") &&
            Check(m, m.Insert("f_StatScreen", kHighlightMove, 1, 0, kScrollMove), "scroll up") &&
            Check(m, m.Insert("f_StatScreen", kHighlightMove, 2, 0, kScrollMove), "scroll down");
@@ -608,6 +631,58 @@ std::uint16_t WrapShape(M& m, std::uint16_t shape) {
     p.characterId = shape;
     p.hasMatrix = 1;
     return m.AddPlacement(sprite, 1, p) ? sprite : 0;
+}
+
+// The screen border (the ornaments of the map movie) is drawn by the root
+// timeline over the stat screens, so the arrows live there too: on each root
+// frame that shows a stat screen, `arrows` is placed with the screen's matrix
+// as 'hc_arrows_<screen name>', on a free depth just below the "are you sure"
+// box; the next root frame removes it (a screen placed again gets a new one).
+template <class M>
+bool PlaceRootArrows(M& m, std::uint16_t screen, std::uint16_t arrows) {
+    struct Shown { int frame; HookCrashersPlacement p; };
+    std::vector<Shown> shown;
+    std::vector<std::uint16_t> used;
+    int lastFrame = 0;
+    for (int i = 0, n = m.PlacementCount(0); i < n; ++i) {
+        HookCrashersPlacement p;
+        if (!m.GetPlacement(0, i, p)) continue;
+        used.push_back(p.depth);
+        const int frame = m.PlacementFrame(0, i);
+        lastFrame = (std::max)(lastFrame, frame);
+        if (p.characterId == screen && p.name[0] && p.hasMatrix) shown.push_back({frame, p});
+    }
+    HookCrashersPlacement dialog;
+    if (!Check(m, !shown.empty() && m.FindPlacement(0, "areyousure", dialog) >= 0, "root stat screens")) return false;
+    // A depth per screen name, the highest free ones below the dialog.
+    std::vector<std::string> names;
+    for (const Shown& s : shown)
+        if (std::find(names.begin(), names.end(), s.p.name) == names.end()) names.push_back(s.p.name);
+    std::vector<std::uint16_t> depths;
+    for (std::uint16_t d = static_cast<std::uint16_t>(dialog.depth - 1); d > 2 && depths.size() < names.size(); --d)
+        if (std::find(used.begin(), used.end(), d) == used.end()) depths.push_back(d);
+    if (!Check(m, depths.size() == names.size(), "free root depths")) return false;
+    std::vector<std::uint16_t> alive;
+    for (int frame = 1; frame <= lastFrame + 1 && frame <= m.FrameCount(0); ++frame) {
+        bool any = false;
+        for (const Shown& s : shown) any = any || s.frame == frame;
+        if (!any && alive.empty()) continue;
+        for (std::uint16_t d : alive)
+            if (!Check(m, m.RemoveAtFrame(0, frame, d), "root arrows removal")) return false;
+        alive.clear();
+        for (const Shown& s : shown) {
+            if (s.frame != frame) continue;
+            HookCrashersPlacement a;
+            a.depth = depths[std::find(names.begin(), names.end(), s.p.name) - names.begin()];
+            a.characterId = arrows;
+            a.hasMatrix = 1;
+            a.matrix = s.p.matrix;
+            std::snprintf(a.name, sizeof(a.name), "hc_arrows_%s", s.p.name);
+            if (!Check(m, m.AddPlacement(0, frame, a) != 0, "root arrows")) return false;
+            alive.push_back(a.depth);
+        }
+    }
+    return true;
 }
 
 template <class M>
@@ -730,7 +805,9 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
     const double rowLeft = icon.matrix.translateX - 70 * icon.matrix.scaleX;
     const double rowRight = last.matrix.translateX + 8 * last.matrix.scaleX;
     const double arrowX = rowX + (rowLeft + rowRight) / 2 * row[3].matrix.scaleX;
-    std::uint16_t arrowDepth[2] = {};
+    // One sprite with both arrows ('down', 'up') in screen coordinates.
+    const std::uint16_t arrows = m.CreateSprite(1);
+    if (!Check(m, arrows != 0, "arrows sprite")) return false;
     for (int up = 0; up < 2; ++up) {
         HookCrashersPlacement a;
         a.characterId = arrow;
@@ -739,16 +816,15 @@ bool PatchStatScreenLayout(M& m, StatRows& out) {
         a.matrix.rotate0 = up ? 0.29 : -0.29;  // local left -> up / down
         a.matrix.rotate1 = 0.485;
         a.matrix.translateX = arrowX;
-        // Just past the bars, clear of the screen border (classic draws its
-        // ornaments over the bottom of the stat screen).
-        a.matrix.translateY = up ? out.slotY[0] - spacing * 0.42 : out.slotY[3] + spacing * 0.42;
-        std::memcpy(a.name, up ? "hc_up" : "hc_down", up ? sizeof("hc_up") : sizeof("hc_down"));
-        arrowDepth[up] = m.AddPlacement(screen, 1, a);
-        if (!Check(m, arrowDepth[up] != 0, "arrow")) return false;
+        // Past the highlight's text, over the screen border.
+        a.matrix.translateY = up ? out.slotY[0] - spacing * 0.62 : out.slotY[3] + spacing * 0.62;
+        std::memcpy(a.name, up ? "up" : "down", up ? sizeof("up") : sizeof("down"));
+        if (!Check(m, m.AddPlacement(arrows, 1, a) != 0, "arrow")) return false;
     }
+    if (!PlaceRootArrows(m, screen, arrows)) return false;
     // Frame 2 ("blank") removes every object of the screen.
     if (m.FrameCount(screen) >= 2) {
-        for (std::uint16_t depth : {rowDepth, iconDepth, arrowDepth[0], arrowDepth[1]}) {
+        for (std::uint16_t depth : {rowDepth, iconDepth}) {
             if (!Check(m, m.RemoveAtFrame(screen, 2, depth), "blank frame")) return false;
         }
     }

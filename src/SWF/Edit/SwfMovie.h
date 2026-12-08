@@ -124,6 +124,8 @@ public:
     int FrameCount(std::uint16_t spriteId);
     // PlaceObject2 tags of a timeline in order (all frames).
     int PlacementCount(std::uint16_t spriteId);
+    // The 1-based frame of the index-th placement of a timeline; 0 when missing.
+    int PlacementFrameAt(std::uint16_t spriteId, int index);
     bool PlacementAt(std::uint16_t spriteId, int index, Placement& out);
     bool SetPlacementMatrixAt(std::uint16_t spriteId, int index, const Matrix& matrix);
     bool SetPlacementNameAt(std::uint16_t spriteId, int index, const std::string& name);

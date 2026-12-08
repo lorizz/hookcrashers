@@ -197,6 +197,7 @@ using HookCrashers::SWF::MoviePatches::Fail;
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieFindPlacement=_HookCrashers_MovieFindPlacement@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieSetPlacementMatrix=_HookCrashers_MovieSetPlacementMatrix@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieSetPlacementName=_HookCrashers_MovieSetPlacementName@16")
+#pragma comment(linker, "/EXPORT:HookCrashers_MoviePlacementFrame=_HookCrashers_MoviePlacementFrame@12")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieSetPlacementCharacter=_HookCrashers_MovieSetPlacementCharacter@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieAddPlacement=_HookCrashers_MovieAddPlacement@16")
 #pragma comment(linker, "/EXPORT:HookCrashers_MovieRemoveAtFrame=_HookCrashers_MovieRemoveAtFrame@16")
@@ -310,6 +311,13 @@ __declspec(dllexport) bool __stdcall HookCrashers_MovieSetPlacementMatrix(HookCr
     if (!m || !matrix) return Fail(m, "missing argument");
     return m->movie.SetPlacementMatrixAt(spriteId, index, HookCrashers::SWF::MoviePatches::ToMatrix(*matrix)) ||
            Fail(m, "placement not found");
+}
+
+__declspec(dllexport) int __stdcall HookCrashers_MoviePlacementFrame(HookCrashersMovie* m, std::uint16_t spriteId, int index) {
+    if (!m) return 0;
+    const int frame = m->movie.PlacementFrameAt(spriteId, index);
+    if (!frame) Fail(m, "placement not found");
+    return frame;
 }
 
 __declspec(dllexport) bool __stdcall HookCrashers_MovieSetPlacementName(HookCrashersMovie* m, std::uint16_t spriteId, int index,

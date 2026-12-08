@@ -241,6 +241,8 @@ HOOKCRASHERS_API int __stdcall HookCrashers_MovieFindPlacement(HookCrashersMovie
     const char* name, HookCrashersPlacement* out);
 HOOKCRASHERS_API bool __stdcall HookCrashers_MovieSetPlacementMatrix(HookCrashersMovie* movie, std::uint16_t spriteId,
     int index, const HookCrashersMatrix* matrix);
+// The 1-based frame of a placement (index as for GetPlacement); 0 when missing.
+HOOKCRASHERS_API int __stdcall HookCrashers_MoviePlacementFrame(HookCrashersMovie* movie, std::uint16_t spriteId, int index);
 // Sets or replaces the instance name of a placement (to address it from code).
 HOOKCRASHERS_API bool __stdcall HookCrashers_MovieSetPlacementName(HookCrashersMovie* movie, std::uint16_t spriteId,
     int index, const char* name);
@@ -414,6 +416,9 @@ public:
     }
     bool SetPlacementMatrix(std::uint16_t sprite, int index, const HookCrashersMatrix& matrix) const {
         return HookCrashers_MovieSetPlacementMatrix(m_movie, sprite, index, &matrix);
+    }
+    int PlacementFrame(std::uint16_t sprite, int index) const {
+        return HookCrashers_MoviePlacementFrame(m_movie, sprite, index);
     }
     bool SetPlacementName(std::uint16_t sprite, int index, const char* name) const {
         return HookCrashers_MovieSetPlacementName(m_movie, sprite, index, name);

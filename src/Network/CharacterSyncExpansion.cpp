@@ -809,8 +809,4 @@ bool CharacterSyncExpansion::Remove() {
     return true;
 }
 
-bool ReadLocalLobbyGameMode(LobbyGameMode& mode) {
-    return ReadLocalGameMode(mode);
-}
-
 } // namespace HookCrashers::Network

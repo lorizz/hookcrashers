@@ -140,6 +140,7 @@ or build a new sprite with `CreateSprite` + `AddPlacement` on each frame.
 | `FrameCount`, `PlacementCount`, `GetPlacement`, `FindPlacement` | Read a sprite's timeline (frame 1). |
 | `SetPlacementMatrix(sprite, index, matrix)` | Moves, scales or rotates a placement. |
 | `SetPlacementCharacter(sprite, index, id)` | Shows another character at a placement (e.g. a shape wrapped in a sprite, which code can then move). |
+| `PlacementFrame(sprite, index)` | The frame (from 1) of a placement; sprite `0` is the root timeline. |
 | `SetPlacementName(sprite, index, name)` | Names (or renames) a placement, so code can reach it as a member of the sprite. |
 | `AddPlacement(sprite, frame, placement)` | Places a character on a free depth (returns it). Set `hasColorTransform` and `colorTransform` (multiply/add per r, g, b, a) to tint it. |
 | `RemoveAtFrame(sprite, frame, depth)` | Removes a depth in a frame. |
