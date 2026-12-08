@@ -30,6 +30,8 @@ bool CharacterReferences(const Tag& tag, std::vector<std::size_t>& offsets, std:
 // that uses it, keeps its attached tags after it, then renumbers all
 // characters in stream order (later ids shift up) and updates every
 // reference. Call it once, after all edits; ids handed out before are stale.
+// With Movie::definitionsAtFrameEnd they go at the end of that root frame
+// instead, and only the ids of later root frames shift.
 bool FinalizeDefinitions(Movie& movie, std::string& error);
 
 } // namespace HookCrashers::SWF::Edit

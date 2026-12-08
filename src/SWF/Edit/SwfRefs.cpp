@@ -447,6 +447,33 @@ bool FinalizeDefinitions(Movie& movie, std::string& error) {
             changed = 1;
         }
     }
+    // 1b. Optionally the added definitions of each root frame go to its end
+    //     (same root frame, same relative order).
+    if (movie.definitionsAtFrameEnd) {
+        std::vector<Tag> ordered;
+        std::vector<std::set<std::uint16_t>> orderedUses;
+        std::vector<std::size_t> pending;
+        auto flush = [&]() {
+            for (std::size_t k : pending) {
+                ordered.push_back(std::move(tags[k]));
+                orderedUses.push_back(std::move(uses[k]));
+            }
+            pending.clear();
+        };
+        for (std::size_t i = 0; i < tags.size(); ++i) {
+            const bool frameEnd = tags[i].code == TagShowFrame || tags[i].code == 142 || tags[i].code == TagEnd;
+            if (frameEnd) flush();
+            if (tags[i].added && DefinitionId(tags[i])) {
+                pending.push_back(i);
+                continue;
+            }
+            ordered.push_back(std::move(tags[i]));
+            orderedUses.push_back(std::move(uses[i]));
+        }
+        flush();
+        tags = std::move(ordered);
+        uses = std::move(orderedUses);
+    }
     // 2. Added attachments (scaling grids, export names, ...) follow their definition.
     for (std::size_t i = 0; i < tags.size(); ++i) {
         if (!tags[i].added || DefinitionId(tags[i])) continue;

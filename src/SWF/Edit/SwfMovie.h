@@ -95,6 +95,10 @@ public:
     std::vector<std::uint8_t> Serialize(std::size_t baseAddress = 0) const;
 
     std::vector<Tag> tags;
+    // FinalizeDefinitions: added definitions go at the end of the root frame
+    // of their first user instead of right before it, so the movie's own ids
+    // in that frame keep their values (for code that uses fixed ids).
+    bool definitionsAtFrameEnd = false;
 
     Tag* FindDefinition(std::uint16_t id);
     Tag* FindSprite(std::uint16_t id);
