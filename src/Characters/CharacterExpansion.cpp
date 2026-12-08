@@ -291,6 +291,20 @@ void RepairExpandedCharacterStatBaselines(void* saveManager) {
         }
     }
 
+    // The four starting knights are always unlocked in the game. Saves created
+    // with a record larger than 0x30 before CC_CreateDefaultSave was patched
+    // (see CharacterStridePatch) had the unlock written into other bytes.
+    int repairedKnights = 0;
+    for (int slot = 0; slot < 4; ++slot) {
+        auto* character = reinterpret_cast<NativeDB::CC_CharacterData*>(
+            saveBuffer + NativeDB::kGlobalDataSize + static_cast<std::size_t>(registry.RecordSize()) * slot);
+        if (!(character->unlocked & NativeDB::kCharacterUnlockedFlag)) {
+            character->unlocked |= NativeDB::kCharacterUnlockedFlag;
+            ++repairedKnights;
+        }
+    }
+    if (repairedKnights) Core::Logger::Warn("Restored the unlock bit of %d starting knights", repairedKnights);
+
     Core::Logger::Info("Addon save repair finished statSlots=%d unlockSlots=%d", repairedSlots, repairedUnlocks);
 }
 

@@ -19,6 +19,7 @@ release notes.
 
 ### Fixed
 
+- **Starting knights with character fields:** a new save made while a mod adds character fields (record larger than 0x30 bytes) unlocked only the Green Knight: `CC_CreateDefaultSave` steps through the records by 0x30, so the Red, Blue and Orange unlock bits landed in other bytes and the stats screen skipped them. Both of its loops now use the record size, and loading a save restores the unlock bit of the four starting knights.
 - **Saves with character fields stay valid:** with a record size that is not a multiple of 8 the save size was odd, and the game (which encrypts 8-byte blocks, rounding the last one up) cut the end of the file: the checksum broke and the slot reset on every launch. The keybinds now start at a multiple of 8 (no change for saves without fields), and saves written by the earlier 5.4.0 builds are repaired when the slot loads.
 
 - **Classic character select with addons:** Classic has 31 vanilla characters (Painter Jr. is Fresh only). With addon characters the Classic selectors scan further, and an unlocked Painter Jr. was listed with an empty portrait (the addon showed the empty one before that, since its portrait was one frame early). Painter Jr. is now skipped in Classic graphics, and addon portraits are at frame 36 (character id + 3).

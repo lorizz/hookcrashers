@@ -48,6 +48,13 @@ const Bytes kDlcStep {0x83, 0xC2, 0x30, 0x83, 0xE9, 0x01, 0x89, 0x4D, 0xFC};
 constexpr std::uintptr_t kUnlockReadRva = 0x0F0C35;   // lea eax,[esi+2*esi]; add eax,eax; pop esi; movzx eax,[edi+8*eax+0x40]
 const Bytes kUnlockRead {0x8D, 0x04, 0x76, 0x03, 0xC0, 0x5E, 0x0F, 0xB6, 0x44, 0xC7, 0x40};
 
+// CC_CreateDefaultSave: clears the unlock byte of 42 records, then unlocks the
+// four starting knights, both stepping 0x30.
+constexpr std::uintptr_t kDefaultClearStepRva = 0x12F268;  // add esi,0x30 ; cmp di,0x2a  (then jb)
+const Bytes kDefaultClearStep {0x83, 0xC6, 0x30, 0x66, 0x83, 0xFF, 0x2A};
+constexpr std::uintptr_t kDefaultUnlockStepRva = 0x12F2A0; // add edx,0x30 ; sub esi,1  (then jne)
+const Bytes kDefaultUnlockStep {0x83, 0xC2, 0x30, 0x83, 0xEE, 0x01};
+
 // Absolute record offsets in the DLC unlock mirror (FUN_00230640).
 constexpr std::uintptr_t kDlcPainterCmpRva = 0x1306B3; // cmp eax,0x610 (record 31)
 constexpr std::uintptr_t kDlcPainterSeekRva = 0x1306BC; // mov [esi+0xc],0x610
@@ -139,6 +146,8 @@ bool Apply(const Layout& layout) {
 
         for (const auto& [rva, expected] : {std::pair<std::uintptr_t, const Bytes*> {kSanitizeStepRva, &kSanitizeStep},
                                             {kDlcStepRva, &kDlcStep},
+                                            {kDefaultClearStepRva, &kDefaultClearStep},
+                                            {kDefaultUnlockStepRva, &kDefaultUnlockStep},
                                             {kUnlockReadRva, &kUnlockRead}}) {
             if (ReadBytes(rva, expected->size()) != *expected) {
                 Core::Logger::Error("Character stride: unexpected code at rva=0x%06X", static_cast<unsigned>(rva));
@@ -173,6 +182,22 @@ bool Apply(const Layout& layout) {
         dlc.insert(dlc.end(), {0x83, 0xE9, 0x01, 0x89, 0x4D, 0xFC});
         if (!BuildCave(kDlcStepRva, kDlcStep.size(), kDlcStepRva + 9, dlc, patch)) return false;
         writes.push_back({kDlcStepRva, kDlcStep, patch});
+
+        // add esi,stride ; cmp di,0x2a  -> back to the jb
+        Bytes clear {0x81, 0xC6};
+        for (auto b : U32(s)) clear.push_back(b);
+        clear.insert(clear.end(), {0x66, 0x83, 0xFF, 0x2A});
+        if (!BuildCave(kDefaultClearStepRva, kDefaultClearStep.size(), kDefaultClearStepRva + 7, clear, patch)) return false;
+        writes.push_back({kDefaultClearStepRva, kDefaultClearStep, patch});
+
+        // add edx,stride ; sub esi,1  -> back to the jne
+        Bytes unlockKnights {0x81, 0xC2};
+        for (auto b : U32(s)) unlockKnights.push_back(b);
+        unlockKnights.insert(unlockKnights.end(), {0x83, 0xEE, 0x01});
+        if (!BuildCave(kDefaultUnlockStepRva, kDefaultUnlockStep.size(), kDefaultUnlockStepRva + 6, unlockKnights, patch)) {
+            return false;
+        }
+        writes.push_back({kDefaultUnlockStepRva, kDefaultUnlockStep, patch});
 
         // imul eax,esi,stride ; pop esi ; movzx eax,byte [edi+eax+0x40]  -> back to shr eax,7
         Bytes unlock = StrideCode::ImulImm32(StrideCode::Eax, StrideCode::Esi, s);
