@@ -1,0 +1,114 @@
+#include "CharacterGraphics.h"
+
+#include "CharacterRegistry.h"
+#include "../Core/Logger.h"
+#include "../SWF/CharacterSprites.h"
+#include "../SWF/MoviePatches.h"
+
+#include <windows.h>
+
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <regex>
+#include <string>
+#include <vector>
+
+namespace HookCrashers::Characters::Graphics {
+namespace {
+
+namespace CS = SWF::CharacterSprites;
+
+std::vector<std::unique_ptr<SWF::Edit::Library>> g_libraries;
+std::vector<CS::Addon> g_addons;
+
+bool FileExists(const std::string& path) {
+    const DWORD attributes = GetFileAttributesA(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+std::string Join(const std::string& directory, const char* file) {
+    if (directory.empty()) return file;
+    const char last = directory.back();
+    return directory + (last == '\\' || last == '/' ? "" : "\\") + file;
+}
+
+// Flat character.json: "base": <int>, "color"/"controller_color": "#RRGGBB".
+void ReadSettings(const std::string& path, CS::Addon& addon) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return;
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::smatch m;
+    if (std::regex_search(text, m, std::regex(R"re("base"\s*:\s*(\d+))re"))) {
+        const int base = std::stoi(m[1].str());
+        if (base >= 1 && base <= 32) addon.base = base;
+        else Core::Logger::Warn("%s: base %d is not a vanilla character (1-32), using 1", path.c_str(), base);
+    }
+    if (std::regex_search(text, m, std::regex(R"re("color"\s*:\s*"#?([0-9A-Fa-f]{6})")re"))) {
+        addon.hasColor = true;
+        addon.color = static_cast<std::uint32_t>(std::stoul(m[1].str(), nullptr, 16));
+    }
+    if (std::regex_search(text, m, std::regex(R"re("controller_color"\s*:\s*"#?([0-9A-Fa-f]{6})")re"))) {
+        addon.hasControllerColor = true;
+        addon.controllerColor = static_cast<std::uint32_t>(std::stoul(m[1].str(), nullptr, 16));
+    }
+}
+
+void Register(const char* movie, std::function<bool(SWF::Edit::Movie&, std::string&)> edit) {
+    SWF::MoviePatches::RegisterBuiltin(movie, "HookCrashers (addon character graphics)", std::move(edit));
+}
+
+} // namespace
+
+void Install() {
+    const Registry& registry = Registry::Instance();
+    if (registry.AddonCount() <= 0 || !g_addons.empty()) return;
+    int classic = 0;
+    for (const AddonCharacter& character : registry.Addons()) {
+        CS::Addon addon;
+        addon.name = character.name;
+        addon.classicIndex = character.freshOnly ? -1 : classic++;
+        addon.legacyClassicPortrait = FileExists(Join(character.assetDirectory, "portrait_classic.swf"));
+        addon.legacyFreshPortrait = FileExists(Join(character.assetDirectory, "portrait.swf"));
+        ReadSettings(Join(character.assetDirectory, "character.json"), addon);
+        const std::string swf = Join(character.assetDirectory, "character.swf");
+        if (FileExists(swf)) {
+            auto library = std::make_unique<SWF::Edit::Library>();
+            std::string error;
+            if (library->LoadFile(swf, error)) {
+                addon.library = library.get();
+                g_libraries.push_back(std::move(library));
+                Core::Logger::Info("Character '%s': character.swf loaded, %u symbols", addon.name.c_str(),
+                                   static_cast<unsigned>(addon.library->Symbols().size()));
+            } else {
+                Core::Logger::Error("Character '%s': %s", addon.name.c_str(), error.c_str());
+            }
+        }
+        Core::Logger::Info("Character '%s' graphics: base=%d classicIndex=%d color=%d", addon.name.c_str(), addon.base,
+                           addon.classicIndex, addon.hasColor ? 1 : 0);
+        g_addons.push_back(std::move(addon));
+    }
+
+    const int firstAddonId = registry.FirstAddonId();
+    const int firstWorkshopId = registry.FirstWorkshopId();
+    Register("main", [firstAddonId, firstWorkshopId](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchMain(movie, g_addons, firstAddonId, firstWorkshopId, error);
+    });
+    Register("player", [](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchPlayer(movie, false, g_addons, error);
+    });
+    Register("player_new", [](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchPlayer(movie, true, g_addons, error);
+    });
+    Register("map", [](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchMapPortraits(movie, false, g_addons, error);
+    });
+    Register("map_new", [](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchMapPortraits(movie, true, g_addons, error);
+    });
+    Register("lobby", [](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchLobbyPortraits(movie, g_addons, error);
+    });
+}
+
+} // namespace HookCrashers::Characters::Graphics

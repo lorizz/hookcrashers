@@ -28,12 +28,11 @@ Ogni parte nel frame 1 chiama `_root.f_Helmet/f_Shield/f_Emblem/f_Belt/f_Flag/f_
 
 **Problema per gli addon:** `p+1 = 34+` collide con frame già usati dagli NPC
 (gli helmet hanno 40 frame, il 120-frame #2165 è un caso speciale).
-**Proposta:** patch di `f_SpawnPlayer` — se `p > N` allora
-`helmet = shield = emblem = HC_BASE + k` con `HC_BASE` = primo frame libero
-dello sprite più lungo del gruppo (es. 41 per helmet, 34 per belt), e ogni
-sprite parte riceve frame aggiunti fino a `HC_BASE + k`. I frame intermedi
-mancanti vengono riempiti con copie vuote (`ShowFrame`). Il loader sa
-quanti frame aggiungere perché conosce il numero di addon.
+**Implementato (5.4.0):** `f_SpawnPlayer` mette per l'addon `k` (0-based)
+`helmet = shield = emblem = 175 + k`, e i personaggi workshop (spostati dagli
+addon) tornano ai loro frame vanilla `p + 1 - K`. Ogni sprite parte riceve i
+frame fino a `175 + K - 1`; il ritratto HUD #167 anche `275 + k` (fresh).
+Codice: `src/SWF/CharacterSprites.cpp`, `src/Characters/CharacterGraphics.cpp`.
 
 ---
 
@@ -163,12 +162,16 @@ frame dell'addon. Un unico file da distribuire e da aprire in Flash/JPEXS.
 }
 ```
 
-## 9. Patch di codice necessarie
+## 9. Regole per chi disegna
 
-1. `f_SpawnPlayer` (main): remap `helmet/shield/emblem` per `p > N` a
-   `HC_BASE + k` (sezione 1).
-2. Estendere `char_colors` e `controller_colors` con un elemento per addon.
-3. HUD: assicurarsi che `helmet + 100` (fresh) resti < frame totali di #167,
-   oppure aggiungere frame a #167 per gli addon (offset dedicato).
-4. Ogni sprite parte (sezioni 2–3) e ritratto (4–7): aggiungere i frame
-   mancanti fino all'indice dell'addon prima di piazzare la grafica.
+- Ogni export si disegna **nello spazio dello sprite di destinazione** (matrice
+  identità): apri il frame vanilla in JPEXS e disegna sopra le stesse coordinate.
+- L'export sostituisce solo il *disegno* del frame (shape e sprite di sola
+  grafica); bandiera, ali, sotto-parti e istanze con nome restano.
+- Se un export manca si usa il frame del personaggio `base` di `character.json`.
+- Per far sparire un pezzo esporta una shape trasparente.
+- `portrait.swf` / `portrait_classic.swf` (vecchio formato) funzionano ancora
+  nel lobby; gli export `portrait_*` hanno la precedenza.
+- Menu (#47 `pbp_charicons_stats`, #357 `portraitnum`) non ancora gestiti: il
+  frame lo sceglie il codice nativo.
+- Esempio: `examples/mods/TestMod/tools/MakeStickman.cpp` (stickman).

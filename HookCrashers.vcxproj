@@ -164,6 +164,9 @@
     <ClCompile Include="src\SWF\Edit\As2Assembler.cpp" />
     <ClCompile Include="src\SWF\Edit\SwfMovie.cpp" />
     <ClCompile Include="src\SWF\Edit\SwfImport.cpp" />
+    <ClCompile Include="src\SWF\Edit\FrameOps.cpp" />
+    <ClCompile Include="src\SWF\CharacterSprites.cpp" />
+    <ClCompile Include="src\Characters\CharacterGraphics.cpp" />
     <ClCompile Include="src\SWF\Edit\SwfRefs.cpp" />
     <ClCompile Include="src\SWF\Edit\MovieOps.cpp" />
     <ClCompile Include="src\SWF\OnlineMenuAssets.cpp" />
@@ -217,6 +220,9 @@
     <ClInclude Include="src\SWF\Edit\As2Assembler.h" />
     <ClInclude Include="src\SWF\Edit\SwfMovie.h" />
     <ClInclude Include="src\SWF\Edit\SwfImport.h" />
+    <ClInclude Include="src\SWF\Edit\FrameOps.h" />
+    <ClInclude Include="src\SWF\CharacterSprites.h" />
+    <ClInclude Include="src\Characters\CharacterGraphics.h" />
     <ClInclude Include="src\SWF\Edit\SwfRefs.h" />
     <ClInclude Include="src\SWF\Edit\MovieOps.h" />
     <ClInclude Include="src\SWF\OnlineMenuAssets.h" />

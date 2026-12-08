@@ -199,9 +199,15 @@
     <ClInclude Include="src\SWF\Edit\As2Assembler.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="src\SWF\Edit\SwfMovie.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\SWF\Edit\SwfImport.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\SWF\Edit\FrameOps.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\SWF\CharacterSprites.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\Characters\CharacterGraphics.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\SWF\Edit\SwfRefs.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="src\SWF\Edit\SwfMovie.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\SWF\Edit\SwfImport.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\SWF\Edit\FrameOps.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\SWF\CharacterSprites.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\Characters\CharacterGraphics.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\SWF\Edit\SwfRefs.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="src\SWF\Edit\MovieOps.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="src\SWF\Edit\MovieOps.h"><Filter>Header Files</Filter></ClInclude>

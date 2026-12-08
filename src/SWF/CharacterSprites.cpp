@@ -1,0 +1,396 @@
+#include "CharacterSprites.h"
+
+#include "Edit/As2Code.h"
+#include "Edit/FrameOps.h"
+#include "Edit/MovieOps.h"
+
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <regex>
+
+namespace HookCrashers::SWF::CharacterSprites {
+namespace {
+
+using Edit::DisplayList;
+using Edit::Movie;
+using Edit::Tag;
+
+std::uint16_t DefinedId(const Tag& tag) {
+    return tag.payload.size() >= 2 ? static_cast<std::uint16_t>(tag.payload[0] | (tag.payload[1] << 8)) : 0;
+}
+
+// Imports of every library into one movie.
+class Importer {
+public:
+    explicit Importer(Movie& movie) : m_movie(movie) {}
+
+    // Id of `symbol` of the addon's library in the movie: 0 when it does not
+    // export it, -1 on error.
+    int Get(const Addon& addon, const std::string& symbol, std::string& error) {
+        if (!addon.library) return 0;
+        const std::uint16_t source = addon.library->Find(symbol);
+        if (!source) return 0;
+        const std::uint16_t id = Edit::ImportSymbol(m_movie, *addon.library, source, m_maps[addon.library], "", error);
+        if (!id) {
+            error = addon.name + " " + symbol + ": " + error;
+            return -1;
+        }
+        return id;
+    }
+
+private:
+    Movie& m_movie;
+    std::map<const Edit::Library*, Edit::ImportMap> m_maps;
+};
+
+bool CallsRootFunction(const Tag& sprite) {
+    static const char* kNames[] = {"'f_Helmet'", "'f_Shield'", "'f_Emblem'", "'f_Belt'",
+                                   "'f_Flag'",   "'f_Wings'",  "'f_Weapon'"};
+    for (const Tag& child : sprite.children) {
+        if (child.code == Edit::TagShowFrame) break;
+        if (child.code != Edit::TagDoAction) continue;
+        As2::Code code;
+        std::string error;
+        if (!code.Decode(child.payload.data(), child.payload.size(), error)) continue;
+        for (const std::string& line : code.Lines()) {
+            for (const char* name : kNames) {
+                if (line.find(name) != std::string::npos) return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Drawing only: shapes, morph shapes and sprites without body parts, flag,
+// wings or weapon inside (those are driven by the game and stay).
+class ArtTest {
+public:
+    explicit ArtTest(Movie& movie) : m_movie(movie) {}
+
+    bool IsArt(std::uint16_t id) {
+        const auto known = m_cache.find(id);
+        if (known != m_cache.end()) return known->second;
+        m_cache[id] = false; // cycles
+        const Tag* tag = m_movie.FindDefinition(id);
+        bool art = false;
+        if (tag) {
+            switch (tag->code) {
+            case 2: case 22: case 32: case 83: case 46: case 84:
+                art = true;
+                break;
+            case Edit::TagDefineSprite:
+                art = !CallsRootFunction(*tag);
+                for (const Tag& child : tag->children) {
+                    if (!art) break;
+                    Edit::Placement p;
+                    if (child.code == Edit::TagPlaceObject2 && Edit::ParsePlacement(child.payload, p) &&
+                        p.characterId && (!p.name.empty() || !IsArt(p.characterId))) {
+                        art = false;
+                    }
+                }
+                break;
+            default:
+                break;
+            }
+        }
+        return m_cache[id] = art;
+    }
+
+private:
+    Movie& m_movie;
+    std::map<std::uint16_t, bool> m_cache;
+};
+
+// `base` with its drawing replaced by `art` (at the depth of the first
+// drawing, identity matrix); named instances and game-driven sprites stay.
+DisplayList ReplaceArt(Movie& movie, const DisplayList& base, std::uint16_t art) {
+    ArtTest test(movie);
+    DisplayList out;
+    std::uint16_t depth = 0;
+    std::uint16_t highest = 0;
+    for (const auto& entry : base) {
+        Edit::Placement p;
+        highest = entry.first;
+        if (Edit::ParsePlacement(entry.second, p) && p.name.empty() && test.IsArt(p.characterId)) {
+            if (!depth) depth = entry.first;
+            continue;
+        }
+        out[entry.first] = entry.second;
+    }
+    if (!depth) depth = out.count(1) ? static_cast<std::uint16_t>(highest + 1) : 1;
+    DisplayList single = Edit::SingleObject(art);
+    std::vector<std::uint8_t> payload = single.begin()->second;
+    payload[1] = static_cast<std::uint8_t>(depth);
+    payload[2] = static_cast<std::uint8_t>(depth >> 8);
+    out[depth] = payload;
+    return out;
+}
+
+// The art for one frame: frame `fallback` of the sprite (the base
+// character), with its drawing replaced by `symbol` when the library has it.
+bool Content(Movie& movie, Importer& importer, const Addon& addon, const std::string& symbol, std::uint16_t sprite,
+             int fallback, DisplayList& out, std::string& error) {
+    out.clear();
+    if (fallback >= 1 && fallback <= movie.FrameCount(sprite) &&
+        !Edit::DisplayListAt(movie, sprite, fallback, out, error)) {
+        return false;
+    }
+    const int id = symbol.empty() ? 0 : importer.Get(addon, symbol, error);
+    if (id < 0) return false;
+    if (id > 0) out = ReplaceArt(movie, out, static_cast<std::uint16_t>(id));
+    return true;
+}
+
+int FieldFrame(const PartFrames& frames, char field) {
+    return field == 'h' ? frames.helmet : field == 's' ? frames.shield : frames.emblem;
+}
+
+std::string Hex(double value) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.6f", value);
+    return text;
+}
+
+// ActionScript that sets the tint of `array`[id] (0xRRGGBB, as the vanilla
+// colors: ra/ga/ba in percent of 255).
+std::string ColorCode(const char* array, int id, std::uint32_t rgb) {
+    const double channel[3] = {((rgb >> 16) & 0xFF) * 100.0 / 255.0, ((rgb >> 8) & 0xFF) * 100.0 / 255.0,
+                               (rgb & 0xFF) * 100.0 / 255.0};
+    const char* names[3] = {"ra", "ga", "ba"};
+    std::string code;
+    for (int i = 0; i < 3; ++i) {
+        code += std::string("Push '") + array + "'\nGetVariable\nPush " + std::to_string(id) +
+                "\nGetMember\nPush '" + names[i] + "', " + Hex(channel[i]) + "\nSetMember\n";
+    }
+    return code;
+}
+
+} // namespace
+
+PartFrames VanillaPartFrames(int p) {
+    PartFrames f;
+    static const int first[4] = {2, 4, 3, 5};
+    if (p >= 1 && p <= 4) {
+        f.helmet = f.shield = f.emblem = first[p - 1];
+        return f;
+    }
+    f.helmet = f.shield = f.emblem = p + 1;
+    if (p + 1 == 23) {
+        f.emblem = 19;
+    } else if (p + 1 == 18) {
+        f.emblem = 23;
+        f.shield = 21;
+    } else if (p + 1 == 31) {
+        f.emblem = 18;
+    }
+    return f;
+}
+
+std::vector<std::uint16_t> SpritesWithLabel(Movie& movie, const std::string& label) {
+    std::vector<std::uint16_t> out;
+    for (const Tag& tag : movie.tags) {
+        if (tag.code != Edit::TagDefineSprite) continue;
+        for (const Tag& child : tag.children) {
+            if (child.code == Edit::TagFrameLabel &&
+                std::string(reinterpret_cast<const char*>(child.payload.data()),
+                            strnlen(reinterpret_cast<const char*>(child.payload.data()), child.payload.size())) == label) {
+                out.push_back(DefinedId(tag));
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<PartSprite> FindPartSprites(Movie& movie) {
+    static const std::regex slot(R"(^Push (\d+), 'this'$)");
+    std::vector<PartSprite> out;
+    for (const Tag& tag : movie.tags) {
+        if (tag.code != Edit::TagDefineSprite) continue;
+        PartSprite part;
+        part.id = DefinedId(tag);
+        for (const Tag& child : tag.children) {
+            if (child.code == Edit::TagShowFrame) break; // frame 1 only
+            if (child.code != Edit::TagDoAction) continue;
+            As2::Code code;
+            std::string error;
+            if (!code.Decode(child.payload.data(), child.payload.size(), error)) continue;
+            const std::vector<std::string> lines = code.Lines();
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                const std::string& line = lines[i];
+                if (line.find("'f_Helmet'") != std::string::npos) part.field = 'h';
+                else if (line.find("'f_Shield'") != std::string::npos) part.field = 's';
+                else if (line.find("'f_Emblem'") != std::string::npos || line.find("'f_Belt'") != std::string::npos)
+                    part.field = 'e';
+                std::smatch m;
+                if (i + 2 < lines.size() && std::regex_match(line, m, slot) && lines[i + 1] == "GetVariable" &&
+                    lines[i + 2] == "Push 2, 'AttachSkinGraphic'") {
+                    part.skinSlot = std::stoi(m[1].str());
+                }
+            }
+        }
+        if (part.field) out.push_back(part);
+    }
+    return out;
+}
+
+std::string PartSymbol(const PartSprite& part, bool fresh) {
+    char name[32];
+    if (!fresh) std::snprintf(name, sizeof(name), "old_%u", part.id);
+    else if (part.skinSlot) std::snprintf(name, sizeof(name), "new_slot%02d", part.skinSlot);
+    else std::snprintf(name, sizeof(name), "new_%u", part.id);
+    return name;
+}
+
+bool PatchPlayer(Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error) {
+    const std::vector<PartSprite> parts = FindPartSprites(movie);
+    if (parts.empty()) return error = "no body part sprites", false;
+    Importer importer(movie);
+    for (const PartSprite& part : parts) {
+        if (movie.FrameCount(part.id) >= kAddonPartFrame) {
+            error = "part sprite " + std::to_string(part.id) + " already has frame " + std::to_string(kAddonPartFrame);
+            return false;
+        }
+        std::map<int, DisplayList> frames;
+        for (std::size_t k = 0; k < addons.size(); ++k) {
+            const int fallback = FieldFrame(VanillaPartFrames(addons[k].base), part.field);
+            if (!Content(movie, importer, addons[k], PartSymbol(part, fresh), part.id, fallback,
+                         frames[kAddonPartFrame + static_cast<int>(k)], error)) {
+                return false;
+            }
+        }
+        if (!Edit::WriteFrames(movie, part.id, frames, error)) return false;
+    }
+    return true;
+}
+
+bool PatchMain(Movie& movie, const std::vector<Addon>& addons, int firstAddonId, int firstWorkshopId,
+               std::string& error) {
+    const int count = static_cast<int>(addons.size());
+    if (!count) return true;
+    // Player fields: addons at kAddonPartFrame + k; workshop characters
+    // (ids shifted by the addons) at their vanilla frames, p + 1.
+    const int toAddon = kAddonPartFrame - firstAddonId;
+    const int toWorkshop = 1 - (firstWorkshopId - firstAddonId);
+    std::string code = "Push r4, " + std::to_string(firstAddonId) + "\nLess2\nIf hc_parts_done\n" +
+                       "Push r4, " + std::to_string(firstAddonId + count) + "\nLess2\nNot\nIf hc_parts_workshop\n";
+    for (const char* field : {"helmet", "shield", "emblem"}) {
+        code += std::string("Push r2, '") + field + "', r4, " + std::to_string(toAddon) + "\nAdd2\nSetMember\n";
+    }
+    code += "Jump hc_parts_done\nhc_parts_workshop:\n";
+    for (const char* field : {"helmet", "shield", "emblem"}) {
+        code += std::string("Push r2, '") + field + "', r4, " + std::to_string(toWorkshop) + "\nAdd2\nSetMember\n";
+    }
+    code += "hc_parts_done:\n";
+    if (!Edit::InsertCode(movie, "f_SpawnPlayer", "Push true, r4, 1\nAdd2\nPush r2, 3, 'f_SetPlayerMagic'", 1, 0, code,
+                          error)) {
+        error = "f_SpawnPlayer: " + error;
+        return false;
+    }
+
+    std::string colors;
+    for (int k = 0; k < count; ++k) {
+        if (addons[k].hasColor) colors += ColorCode("char_colors", firstAddonId + k, addons[k].color);
+        if (addons[k].hasControllerColor)
+            colors += ColorCode("controller_colors", firstAddonId + k, addons[k].controllerColor);
+    }
+    if (!colors.empty() && !Edit::InsertCode(movie, "f_InitControllerColors", "", 1, -1, colors, error)) {
+        error = "f_InitControllerColors: " + error;
+        return false;
+    }
+
+    // HUD portrait: frame helmet (Classic) / helmet + 100 (Fresh).
+    constexpr std::uint16_t kHudPortrait = 167;
+    if (movie.FrameCount(kHudPortrait) != kAddonPartFrame - 1) {
+        error = "HUD portrait sprite 167 is not the vanilla one";
+        return false;
+    }
+    Importer importer(movie);
+    std::map<int, DisplayList> hud;
+    for (int k = 0; k < count; ++k) {
+        const int base = VanillaPartFrames(addons[k].base).helmet;
+        if (!Content(movie, importer, addons[k], "hud_classic", kHudPortrait, base, hud[kAddonPartFrame + k], error) ||
+            !Content(movie, importer, addons[k], "hud_fresh", kHudPortrait, base + kHudFreshOffset,
+                     hud[kAddonPartFrame + kHudFreshOffset + k], error)) {
+            return false;
+        }
+    }
+    if (!Edit::WriteFrames(movie, kHudPortrait, hud, error)) return false;
+
+    // HUD backgrounds (picbg, then itembg): frame helmet.
+    const std::vector<std::uint16_t> backgrounds = SpritesWithLabel(movie, "fixme_painter");
+    if (backgrounds.size() != 2) return error = "HUD background sprites not found", false;
+    const char* symbols[2] = {"hud_bg", "hud_itembg"};
+    for (int b = 0; b < 2; ++b) {
+        std::map<int, DisplayList> frames;
+        for (int k = 0; k < count; ++k) {
+            if (!Content(movie, importer, addons[k], symbols[b], backgrounds[b],
+                         VanillaPartFrames(addons[k].base).helmet, frames[kAddonPartFrame + k], error)) {
+                return false;
+            }
+        }
+        if (!Edit::WriteFrames(movie, backgrounds[b], frames, error)) return false;
+    }
+    return true;
+}
+
+bool PatchMapPortraits(Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error) {
+    const std::vector<std::uint16_t> found = SpritesWithLabel(movie, "customslots_1");
+    if (found.size() != 1) return error = "map portrait sprite not found", false;
+    const std::uint16_t sprite = found[0];
+    const int count = static_cast<int>(addons.size());
+    Importer importer(movie);
+    std::map<int, DisplayList> frames;
+    if (fresh) {
+        // Content first (the fallback frames are before the insertion).
+        std::vector<DisplayList> content(static_cast<std::size_t>(count));
+        for (int k = 0; k < count; ++k) {
+            if (!Content(movie, importer, addons[k], "portrait_fresh", sprite, addons[k].base + kFreshPortraitOffset,
+                         content[static_cast<std::size_t>(k)], error)) {
+                return false;
+            }
+        }
+        if (!Edit::InsertFrames(movie, sprite, kFreshPortraitLastVanilla, count, error)) return false;
+        for (int k = 0; k < count; ++k) frames[kFreshPortraitLastVanilla + 1 + k] = content[static_cast<std::size_t>(k)];
+    } else {
+        for (int k = 0; k < count; ++k) {
+            if (!Content(movie, importer, addons[k], "portrait_classic", sprite, addons[k].base + kClassicPortraitOffset,
+                         frames[33 + k + kClassicPortraitOffset], error)) {
+                return false;
+            }
+        }
+    }
+    return Edit::WriteFrames(movie, sprite, frames, error);
+}
+
+bool PatchLobbyPortraits(Movie& movie, const std::vector<Addon>& addons, std::string& error) {
+    const std::vector<std::uint16_t> found = SpritesWithLabel(movie, "customslots_1");
+    if (found.size() != 1) return error = "lobby portrait sprite not found", false;
+    const std::uint16_t sprite = found[0];
+    Importer importer(movie);
+    std::map<int, DisplayList> frames;
+    for (std::size_t k = 0; k < addons.size(); ++k) {
+        const Addon& addon = addons[k];
+        // Fallbacks only where Cok6LoadHook had no portrait file (it then repeats
+        // the last vanilla portrait); its frames are vanilla frames until 135.
+        if (addon.classicIndex >= 0) {
+            const int frame = 33 + addon.classicIndex + kClassicPortraitOffset;
+            // With a portrait file the frame already shows it: only a symbol changes it.
+            const bool symbol = addon.library && addon.library->Find("portrait_classic");
+            if (symbol || !addon.legacyClassicPortrait) {
+                const int fallback = addon.legacyClassicPortrait ? frame : addon.base + kClassicPortraitOffset;
+                if (!Content(movie, importer, addon, "portrait_classic", sprite, fallback, frames[frame], error)) return false;
+            }
+        }
+        const int frame = kFreshPortraitLastVanilla + 1 + static_cast<int>(k);
+        const bool symbol = addon.library && addon.library->Find("portrait_fresh");
+        if (symbol || !addon.legacyFreshPortrait) {
+            const int fallback = addon.legacyFreshPortrait ? frame : addon.base + kFreshPortraitOffset;
+            if (!Content(movie, importer, addon, "portrait_fresh", sprite, fallback, frames[frame], error)) return false;
+        }
+    }
+    return Edit::WriteFrames(movie, sprite, frames, error);
+}
+
+} // namespace HookCrashers::SWF::CharacterSprites

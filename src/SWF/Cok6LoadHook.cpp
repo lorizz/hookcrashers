@@ -821,6 +821,11 @@ std::string JoinPath(const std::string& base, const char* child) {
     return base + "\\" + child;
 }
 
+bool FileExists(const std::string& path) {
+    const DWORD attributes = GetFileAttributesA(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 std::uint16_t ImportPortraitShape(const std::string& path,
                                   ShapeInjection::ShapeIdAllocator& allocator,
                                   LobbyPortraitInjection& injection) {
@@ -855,17 +860,14 @@ LobbyPortraitInjection BuildLobbyPortraitInjection(const SWFBufferView& view) {
 
         if (!addon.freshOnly) {
             const std::string classicPath = JoinPath(addon.assetDirectory, "portrait_classic.swf");
-            const std::uint16_t classicShapeId = ImportPortraitShape(classicPath, allocator, injection);
-            if (classicShapeId) {
-                injection.classicShapeIds.push_back(classicShapeId);
-            }
+            // 0: no portrait file, the frame is added anyway (CharacterSprites
+            // puts character.swf art or the base character's portrait there).
+            injection.classicShapeIds.push_back(
+                FileExists(classicPath) ? ImportPortraitShape(classicPath, allocator, injection) : 0);
         }
 
         const std::string freshPath = JoinPath(addon.assetDirectory, "portrait.swf");
-        const std::uint16_t freshShapeId = ImportPortraitShape(freshPath, allocator, injection);
-        if (freshShapeId) {
-            injection.freshShapeIds.push_back(freshShapeId);
-        }
+        injection.freshShapeIds.push_back(FileExists(freshPath) ? ImportPortraitShape(freshPath, allocator, injection) : 0);
     }
     return injection;
 }
@@ -875,6 +877,9 @@ bool BuildClonedPortraitFrame(const SpriteFrame& source,
                               int sourceFrameNumber,
                               SpriteFrame& out) {
     out = source;
+    if (!shapeId) {
+        return true; // repeats the source frame
+    }
     std::uint16_t oldCharacterId = 0;
     if (!ShapeInjection::ReplacePlaceObject2CharacterAtDepth(out.bytes, 1, shapeId, &oldCharacterId)) {
         Core::Logger::Warn("Lobby portrait frame injection failed: sourceFrame=%d has no PlaceObject2 at depth 1 shapeId=%u",

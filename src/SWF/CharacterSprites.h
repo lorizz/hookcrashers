@@ -1,0 +1,76 @@
+#pragma once
+
+// Graphics of addon characters in the game movies (docs/character-sprite-injections.md).
+// Every sprite tied to a character gets frames for the addons: the body parts
+// (player, player_new), the HUD portrait (main), the map portraits (map,
+// map_new) and the select portraits (lobby). The art comes from the symbols
+// that `characters/<name>/character.swf` exports; a missing symbol repeats
+// the frame of the addon's base character.
+// Platform independent and unit tested.
+#include "Edit/SwfImport.h"
+#include "Edit/SwfMovie.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace HookCrashers::SWF::CharacterSprites {
+
+// Frame of the first addon in the body part sprites and in the HUD portrait
+// (the vanilla HUD portrait has 174 frames, the parts at most 120). The
+// fresh HUD portrait is at this frame + 100, as in vanilla.
+constexpr int kAddonPartFrame = 175;
+constexpr int kHudFreshOffset = 100;
+// Select and map portraits: character p at frame p + 3 (Classic), p + 103
+// (Fresh). The addon Fresh frames are inserted after frame 135.
+constexpr int kClassicPortraitOffset = 3;
+constexpr int kFreshPortraitOffset = 103;
+constexpr int kFreshPortraitLastVanilla = 135;
+
+struct Addon {
+    std::string name;
+    int base = 1;                         // vanilla character (1-based) missing art comes from
+    const Edit::Library* library = nullptr; // character.swf (may be null)
+    int classicIndex = -1;                // index among the Classic addons (-1: Fresh only)
+    bool hasColor = false;
+    std::uint32_t color = 0;              // 0xRRGGBB tint of the character
+    bool hasControllerColor = false;
+    std::uint32_t controllerColor = 0;    // 0xRRGGBB controller light
+    bool legacyClassicPortrait = false;   // portrait_classic.swf (lobby, Cok6LoadHook)
+    bool legacyFreshPortrait = false;     // portrait.swf
+};
+
+// helmet/shield/emblem of vanilla character p (main.swf f_SpawnPlayer).
+struct PartFrames {
+    int helmet = 0, shield = 0, emblem = 0;
+};
+PartFrames VanillaPartFrames(int p);
+
+// A body part: a sprite that goes to the frame of a player field.
+struct PartSprite {
+    std::uint16_t id = 0;
+    char field = 0;    // 'h' helmet, 's' shield, 'e' emblem (f_Emblem and f_Belt)
+    int skinSlot = 0;  // AttachSkinGraphic slot (player_new), 0 if none
+};
+std::vector<PartSprite> FindPartSprites(Edit::Movie& movie);
+// Export name of a part's art in character.swf.
+std::string PartSymbol(const PartSprite& part, bool fresh);
+
+// player / player_new: frame kAddonPartFrame + k of every part.
+bool PatchPlayer(Edit::Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error);
+
+// main: addons use frames kAddonPartFrame + k, workshop characters (shifted
+// by the addons) keep their vanilla frames; HUD portraits and colors.
+bool PatchMain(Edit::Movie& movie, const std::vector<Addon>& addons, int firstAddonId, int firstWorkshopId,
+               std::string& error);
+
+// map (Classic) / map_new (Fresh): the portrait with labels customslots_*.
+bool PatchMapPortraits(Edit::Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error);
+
+// lobby: art of the select portraits (the frames are added by Cok6LoadHook).
+bool PatchLobbyPortraits(Edit::Movie& movie, const std::vector<Addon>& addons, std::string& error);
+
+// Sprites with a frame label `label`, in definition order.
+std::vector<std::uint16_t> SpritesWithLabel(Edit::Movie& movie, const std::string& label);
+
+} // namespace HookCrashers::SWF::CharacterSprites

@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "Characters/CharacterExpansion.h"
+#include "Characters/CharacterGraphics.h"
 #include "Characters/CharacterFields.h"
 #include "Characters/CharacterRegistry.h"
 #include "Characters/CurrentCharacterData.h"
@@ -192,6 +193,9 @@ DWORD WINAPI BootstrapThread(void* parameter) {
         !HookCrashers::Characters::FieldRegistry::Instance().IsVanilla()) {
         const bool installed = HookCrashers::Characters::CharacterExpansion::Install();
         HookCrashers::Core::Logger::Info("Character expansion auto-install result=%d", installed ? 1 : 0);
+        if (installed) {
+            HookCrashers::Characters::Graphics::Install();
+        }
         if (!installed) {
             MessageBoxA(nullptr,
                         "HookCrashers failed to install character expansion. Check HookCrashers.log.",
