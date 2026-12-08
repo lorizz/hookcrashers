@@ -137,10 +137,14 @@ void Refresh() {
 
     const Slots::SlotInfo* slot = Selected(list);
     if (!slot) return;
+    // Up to three lines under the selector, packed from the top: the slot name
+    // (only when it is not the default "Slot N", which the selector already says),
+    // last played, mods.
+    std::vector<std::pair<std::string, std::uint32_t>> lines;
     if (slot->used) {
-        Menus::Api::SetItemText(kMenu, "name", slot->meta.name);
-        Menus::Api::SetItemText(kMenu, "info1", std::string(T(kLastPlayed)) + ": " + Date(slot->meta.played) +
-                                                    (slot->meta.hcVersion.empty() ? "" : "  HC " + slot->meta.hcVersion));
+        if (slot->meta.name != "Slot " + std::to_string(slot->index)) lines.push_back({slot->meta.name, 0});
+        lines.push_back({std::string(T(kLastPlayed)) + ": " + Date(slot->meta.played) +
+                             (slot->meta.hcVersion.empty() ? "" : "  HC " + slot->meta.hcVersion), 0});
         const auto& sum = slot->summary;
         char line[256];
         if (slot->blocked) {
@@ -149,15 +153,16 @@ void Refresh() {
             std::snprintf(line, sizeof(line), "%s: %d %s  %d %s  %d %s  %d %s", T(kMods), sum.match, T(kOk),
                           sum.outdated, T(kChanged), sum.missing, T(kMissing), sum.added, T(kNew));
         }
-        Menus::Api::SetItemText(kMenu, "info2", line);
-        Menus::Api::SetItemColor(kMenu, "info2", slot->blocked ? kRed
-                                                 : (sum.missing || sum.outdated) ? kOrange
-                                                 : sum.added ? kBlue : kGreen);
+        lines.push_back({line, slot->blocked ? kRed
+                               : (sum.missing || sum.outdated) ? kOrange
+                               : sum.added ? kBlue : kGreen});
     } else {
-        Menus::Api::SetItemText(kMenu, "name", T(kEmptySlot));
-        Menus::Api::SetItemText(kMenu, "info1", " ");
-        Menus::Api::SetItemText(kMenu, "info2", " ");
-        Menus::Api::SetItemColor(kMenu, "info2", 0);
+        lines.push_back({T(kEmptySlot), 0});
+    }
+    const char* const labels[] = {"name", "info1", "info2"};
+    for (std::size_t i = 0; i < 3; ++i) {
+        Menus::Api::SetItemText(kMenu, labels[i], i < lines.size() ? lines[i].first : " ");
+        Menus::Api::SetItemColor(kMenu, labels[i], i < lines.size() ? lines[i].second : 0);
     }
     // Only the actions this slot allows are shown, packed from the first button;
     // the buttons left over are blank and disabled (the cursor skips them).

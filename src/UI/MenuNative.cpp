@@ -8,6 +8,7 @@
 #include "../SWF/MenuGraphicAssets.h"
 
 #include <windows.h>
+#include <detours.h>
 
 #include <algorithm>
 #include <array>
@@ -34,6 +35,7 @@ constexpr std::uintptr_t kTextItemCtorRva = 0x153EE0;        // thiscall(item, o
 constexpr std::uintptr_t kSelectorCtorRva = 0x154900;        // thiscall(item, owner, onChange, labelLocId, selectable), ret 0x10
 constexpr std::uintptr_t kTitleCtorRva = 0x154780;           // thiscall(item, locId, unused), ret 8
 constexpr std::uintptr_t kSelectorAddRawOptionRva = 0x155280;// thiscall(item, const char*), ret 4
+constexpr std::uintptr_t kMenuConfirmRva = 0x1533E0;         // fastcall(state): Confirm on the selected item
 constexpr std::uintptr_t kGraphicMenuItemRva = 0x1556C0;     // thiscall(item, scene, strObj*, depth, x, y), ret 0x14
 constexpr std::uintptr_t kInitGraphicMenuItemRva = 0x1555F0; // thiscall(item, scene), ret 4
 constexpr std::uintptr_t kButtonSetPresetRva = 0x156310;     // thiscall(button, ctx)
@@ -99,6 +101,10 @@ constexpr std::size_t kSelectorOptions = 0x50;        // vector<Option*> begin
 constexpr std::size_t kSelectorOptionCount = 0x60;    // u16
 constexpr std::size_t kSelectorIndex = 0x62;          // u16
 constexpr std::size_t kSelectorWrap = 0x66;           // u8
+// u16 option alignment: 1 (set by the ctor) draws "label : option" from the
+// centre; 2 centres the option and skips the ':' (0x154AE0).
+constexpr std::size_t kSelectorOptionAlign = 0x64;
+constexpr std::uint16_t kAlignCentered = 2;
 
 constexpr int kTextItemSize = 0x50;
 constexpr int kSelectorSize = 0x68;
@@ -138,6 +144,8 @@ constexpr Signature kSignatures[] = {
     {kTitleCtorRva, {0x55,0x8B,0xEC,0x6A,0xFF,0x68,0x60,0x31,0x5A,0x00,0x64,0xA1,0,0,0,0}, 6},
     {kSelectorAddRawOptionRva, {0x55,0x8B,0xEC,0x6A,0xFF,0x68,0x3F,0x32,0x5A,0x00,0x64,0xA1,0,0,0,0}, 6},
     {kFinalizeAndAddRva, {0x55,0x8B,0xEC,0x83,0xEC,0x08,0x0F,0x2E,0x1D,0xA0,0x39,0x63,0x00,0x56,0x57,0x8B}, 9},
+    // push esi ; mov esi,ecx ; cmp word [esi+4],0 ; jbe
+    {kMenuConfirmRva, {0x56,0x8B,0xF1,0x66,0x83,0x7E,0x04,0x00,0x0F,0x86}, -1, true},
     // Detoured by MenuOnlineCompatibilityHook before the Menu API installs.
     {kSetMenuStateRva, {0x55,0x8B,0xEC,0x53,0x56,0x8B,0xF1,0x57,0xBF,0xFE,0xFF,0xFF,0xFF,0x8B,0x4E,0x38}, -1, true},
     {kGraphicMenuItemRva, {0x55,0x8B,0xEC,0x6A,0xFF,0x68,0x60,0x31,0x5A,0x00,0x64,0xA1,0,0,0,0}, 6},
@@ -418,6 +426,26 @@ void __cdecl ActivateTrampoline(void* owner) {
     InvokeSafely(item, 0);
 }
 
+// Confirm on a selector cycles to the next option (0x1533E0). On a centred
+// picker (no label) Enter does nothing; left/right still change it.
+using MenuConfirmFn = void(__fastcall*)(void* state);
+MenuConfirmFn g_originalConfirm = nullptr;
+
+void __fastcall HookedMenuConfirm(void* state) {
+    const int slot = SlotOfHandler(state);
+    if (slot >= 0 && g_slots[slot].built && Field<std::uint16_t>(state, kStateMenuItemCount) != 0) {
+        const std::uint16_t selected = Field<std::uint16_t>(state, kStateSelected);
+        const auto& map = g_slots[slot].nativeToItem;
+        const int itemIndex = selected < map.size() ? map[selected] : -1;
+        Item item;
+        if (itemIndex >= 0 && Registry::Instance().ItemAt(g_slots[slot].menuId, static_cast<std::size_t>(itemIndex), item) &&
+            item.kind == ItemKind::Choice && item.label.empty()) {
+            return;
+        }
+    }
+    g_originalConfirm(state);
+}
+
 void __cdecl ChangeTrampoline(void* owner) {
     int slot = -1, itemIndex = -1;
     void* handler = nullptr;
@@ -626,6 +654,8 @@ bool Build(std::size_t slot, const Menu& menu) {
             }
             Field<std::uint16_t>(object, kSelectorIndex) = static_cast<std::uint16_t>(item.value);
             Field<std::uint8_t>(object, kSelectorWrap) = 1;
+            // A selector without a label is a centred picker ("<  Slot 1  >").
+            if (item.label.empty()) Field<std::uint16_t>(object, kSelectorOptionAlign) = kAlignCentered;
             Field<std::uint8_t>(object, kItemDisabled) = item.enabled ? 0 : 1;
             FinalizeItem(handler, nullptr, object);
             recordText(static_cast<int>(i));
@@ -760,6 +790,15 @@ bool Install() {
     if (!VerifySignatures()) {
         Core::Logger::Error("Menu API unavailable: native menu code does not match the supported build");
         return false;
+    }
+    g_originalConfirm = reinterpret_cast<MenuConfirmFn>(Core::Memory::Va(kMenuConfirmRva));
+    DetourTransactionBegin();
+    DetourUpdateThread(GetCurrentThread());
+    DetourAttach(&(PVOID&)g_originalConfirm, HookedMenuConfirm);
+    if (DetourTransactionCommit() != NO_ERROR) {
+        // Not fatal: Enter on a centred picker then cycles it like any selector.
+        Core::Logger::Warn("Menu API: menu confirm hook not installed");
+        g_originalConfirm = reinterpret_cast<MenuConfirmFn>(Core::Memory::Va(kMenuConfirmRva));
     }
     g_available = true;
     Core::Logger::Info("Menu API ready: %u mod menu slots", static_cast<unsigned>(Table::kModMenuSlotCount));

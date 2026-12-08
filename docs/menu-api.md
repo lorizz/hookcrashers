@@ -55,7 +55,7 @@ Every function returns `false` (or `nil`) on failure and writes the reason to
 | `HC.Menu.Get(id)` | Returns the menu object of an existing menu, or `nil`. |
 | `menu:AddButton(itemId, label, fn)` | Button; `fn()` runs after the confirm flash. |
 | `menu:AddToggle(itemId, label, initial, fn [, offLabel, onLabel])` | On/Off selector; `fn(enabled)`. Labels default to `Off`/`On`. |
-| `menu:AddChoice(itemId, label, options, initialIndex, fn)` | Option selector; `fn(index, text)`, index is 1-based. |
+| `menu:AddChoice(itemId, label, options, initialIndex, fn)` | Option selector; `fn(index, text)`, index is 1-based. With an empty label it is a centred picker: only the option is drawn (no `label :`), and Enter does nothing (left/right change it). |
 | `menu:AddSubmenu(itemId, label, targetMenuId)` | Opens another menu; Back returns here. |
 | `menu:AddLabel(itemId, text)` | Non-selectable line of text. |
 | `menu:AddGraphic(itemId, graphicId, x, y)` | Places a registered graphic (see below). |
@@ -177,7 +177,7 @@ callee cleans.
 | `0x154210` | `TextMenuItem::SetLocalizedText(locId, maxWidth)` | thiscall, `ret 8` |
 | `0x1556C0` | `GraphicMenuItem(item, scene, exportName, depth, x, y)`, reuses an existing instance at the same depth | thiscall, `ret 0x14` |
 | `0x153D70` | base item constructor: autoLayout +0x2C = 1, disabled +0x2D = 0, visible +0x2F = 1 | fastcall |
-| `0x1533E0` | menu confirm: selectors cycle forward and call `+0x5C(owner)`; text items flash and queue action 1 | — |
+| `0x1533E0` | menu confirm: selectors cycle forward and call `+0x5C(owner)`; text items flash and queue action 1. Detoured: skipped on a centred picker | fastcall |
 | `0x153230` | menu move: 0 up, 1 down, 2/3 left/right on selectors (`+0x62`, wrap `+0x66`, then `+0x5C(owner)`) | — |
 | `0x152E50` | action 1: `state+0x1B0(owner)` or `item+0x38(item+0x34)` | — |
 | `0x152E90` | action 2 (Back): `state+0x1B4(owner)` | — |
@@ -201,4 +201,5 @@ color `+0x14`, autoLayout `+0x2C`, disabled `+0x2D`, selectable `+0x2E`, visible
 `+0x2F`, owner `+0x34`, callback `+0x38`, text `+0x3C` (game-allocated
 `wchar_t*`), font scale `+0x40`, fit scale `+0x44`, alignment `+0x48`, length
 `+0x4A`, visual width `+0x4C`, max width `+0x4E`. Selector: options vector
-`+0x50`, change callback `+0x5C`, option count `+0x60`, index `+0x62`, wrap `+0x66`.
+`+0x50`, change callback `+0x5C`, option count `+0x60`, index `+0x62`, option
+alignment `+0x64` (1: `label : option` from the centre; 2: option centred, no `:`), wrap `+0x66`.
