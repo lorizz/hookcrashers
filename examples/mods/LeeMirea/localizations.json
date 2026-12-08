@@ -1,0 +1,12 @@
+{
+  "en": {
+    "characters.lee_mirea.name": "Lee Mirea",
+    "characters.lee_mirea.unlock": "Unlocked by the Lee Mirea mod.",
+    "ui.version_text": "Lee Mirea: [[MOD_VERSION]]\nHookCrashers: [[API_VERSION]]\nCastle Crashers: [[GAME_VERSION]]"
+  },
+  "it": {
+    "characters.lee_mirea.name": "Lee Mirea",
+    "characters.lee_mirea.unlock": "Sbloccata dalla mod Lee Mirea.",
+    "ui.version_text": "Lee Mirea: [[MOD_VERSION]]\nHookCrashers: [[API_VERSION]]\nCastle Crashers: [[GAME_VERSION]]"
+  }
+}

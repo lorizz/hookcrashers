@@ -141,7 +141,8 @@ manca usa il frame del personaggio `base`):
 | `map_classic` / `map_fresh` | map #290 / map_new #763 (scala diversa dal lobby in classic) |
 | `hud_classic` / `hud_fresh` | main #167 (`helmet` / `helmet+100`) |
 | `hud_bg` / `hud_itembg` | main #98 / #231 |
-| `menu_card` | menu #357 |
+| `menu_classic` / `menu_fresh` | menu #357, ritratto della scheda giocatore (`stats`) |
+| `menu_icon` | menu #47, icona sopra la scheda in Fresh (`pbp_charicons_stats`) |
 | `new_slot01` … `new_slot39` | player_new, slot skin 1–39 (sezione 2) |
 | `new_helmet_2023`, `new_belt_132` | player_new, parti senza slot |
 | `old_<id>` (es. `old_76`, `old_968`, `old_138`, `old_102`) | player classic, per sprite id vanilla (sezione 3) |
@@ -173,7 +174,8 @@ frame dell'addon. Un unico file da distribuire e da aprire in Flash/JPEXS.
 - Per far sparire un pezzo esporta una shape trasparente.
 - `portrait.swf` / `portrait_classic.swf` (vecchio formato) funzionano ancora
   nel lobby; gli export `portrait_*` hanno la precedenza.
-- Menu (#47 `pbp_charicons_stats`, #357 `portraitnum`) non ancora gestiti: il
-  frame lo sceglie il codice nativo.
-- Esempio: `examples/mods/TestMod/tools/MakeTestCharacter.cpp` prende tutti i pezzi
+- Menu: il nativo manda la scheda (#357) e l'icona (#47) al frame `p` (Classic)
+  o `p + 100` (Fresh); i frame Fresh degli addon sono inseriti dopo il 132 (gli
+  slot workshop seguono), quelli Classic sono `33 + k`.
+- Esempio (mod Lee Mirea): `examples/mods/LeeMirea/tools/MakeTestCharacter.cpp` prende tutti i pezzi
   del Green Knight dagli SWF del gioco e li ricolora viola (Purple Knight).

@@ -71,6 +71,13 @@ bool PatchMapPortraits(Edit::Movie& movie, bool fresh, const std::vector<Addon>&
 // lobby: art of the select portraits (the frames are added by Cok6LoadHook).
 bool PatchLobbyPortraits(Edit::Movie& movie, const std::vector<Addon>& addons, std::string& error);
 
+// menu: the portrait of the player card (`stats`, character p at frame p
+// Classic, p + 100 Fresh) and of its Fresh overlay (`pbp_charicons_stats`).
+// The addon Fresh frames are inserted after frame 132 (workshop slots follow).
+constexpr int kMenuFreshOffset = 100;
+constexpr int kMenuFreshLastVanilla = 132;
+bool PatchMenu(Edit::Movie& movie, const std::vector<Addon>& addons, std::string& error);
+
 // The entries of `list` that are drawing only (what a symbol replaces).
 Edit::DisplayList ArtOf(Edit::Movie& movie, const Edit::DisplayList& list);
 

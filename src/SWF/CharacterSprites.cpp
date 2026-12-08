@@ -413,4 +413,58 @@ bool PatchLobbyPortraits(Movie& movie, const std::vector<Addon>& addons, std::st
     return Edit::WriteFrames(movie, sprite, frames, error);
 }
 
+namespace {
+
+// Sprite placed as `child` by the sprite exported as `symbol` (0 if none).
+std::uint16_t ExportedChild(Movie& movie, const std::string& symbol, const std::string& child) {
+    for (const Tag& tag : movie.tags) {
+        if (tag.code != Edit::TagExportAssets || tag.payload.size() < 2) continue;
+        const std::size_t count = tag.payload[0] | (tag.payload[1] << 8);
+        std::size_t at = 2;
+        for (std::size_t i = 0; i < count && at + 2 < tag.payload.size(); ++i) {
+            const std::uint16_t id = static_cast<std::uint16_t>(tag.payload[at] | (tag.payload[at + 1] << 8));
+            at += 2;
+            std::string name;
+            while (at < tag.payload.size() && tag.payload[at]) name += static_cast<char>(tag.payload[at++]);
+            ++at;
+            Edit::Placement p;
+            if (name == symbol && movie.FindPlacement(id, child, p)) return p.characterId;
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
+bool PatchMenu(Movie& movie, const std::vector<Addon>& addons, std::string& error) {
+    struct Target {
+        const char* symbol;
+        const char* classicArt; // nullptr: no Classic frames
+        const char* freshArt;
+    };
+    const Target targets[] = {{"stats", "menu_classic", "menu_fresh"}, {"pbp_charicons_stats", nullptr, "menu_icon"}};
+    const int count = static_cast<int>(addons.size());
+    Importer importer(movie);
+    for (const Target& target : targets) {
+        const std::uint16_t sprite = ExportedChild(movie, target.symbol, "portrait");
+        if (!sprite) return error = std::string("menu: no portrait in ") + target.symbol, false;
+        std::map<int, DisplayList> frames;
+        std::vector<DisplayList> content(static_cast<std::size_t>(count));
+        for (int k = 0; k < count; ++k) {
+            if (!Content(movie, importer, addons[k], target.freshArt, sprite, addons[k].base + kMenuFreshOffset,
+                         content[static_cast<std::size_t>(k)], error)) {
+                return false;
+            }
+            if (target.classicArt && addons[k].classicIndex >= 0 &&
+                !Content(movie, importer, addons[k], target.classicArt, sprite, addons[k].base, frames[33 + k], error)) {
+                return false;
+            }
+        }
+        if (!Edit::InsertFrames(movie, sprite, kMenuFreshLastVanilla, count, error)) return false;
+        for (int k = 0; k < count; ++k) frames[kMenuFreshLastVanilla + 1 + k] = content[static_cast<std::size_t>(k)];
+        if (!Edit::WriteFrames(movie, sprite, frames, error)) return false;
+    }
+    return true;
+}
+
 } // namespace HookCrashers::SWF::CharacterSprites

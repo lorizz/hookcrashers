@@ -239,6 +239,24 @@ void TestGame(const std::string& dir) {
         }
         Reparse(movie);
     }
+    {
+        const Bytes raw = ReadFile(dir + "/movie_menu.cok6.swf");
+        if (!raw.empty()) {
+            Movie movie;
+            Check(movie.Parse(raw.data(), Movie::MeasureLength(raw.data(), raw.size()), error, 0), "menu: " + error);
+            const std::uint16_t card = 357, icon = 47; // stats.portrait, pbp_charicons_stats.portrait
+            const int cardFrames = movie.FrameCount(card), iconFrames = movie.FrameCount(icon);
+            const std::uint16_t slot1 = CharacterAt(movie, card, 133, 1);
+            Check(CS::PatchMenu(movie, addons, error), "patch menu: " + error);
+            Check(movie.FrameCount(card) == cardFrames + 2 && movie.FrameCount(icon) == iconFrames + 2, "menu frames");
+            Check(CharacterAt(movie, card, 135, 1) == slot1, "workshop card moved");
+            Check(CharacterAt(movie, card, 134, 1) == CharacterAt(movie, card, 105, 1), "card fresh fallback");
+            Check(CharacterAt(movie, icon, 134, 1) == CharacterAt(movie, icon, 105, 1), "icon fresh fallback");
+            Check(CharacterAt(movie, card, 33, 1) == CharacterAt(movie, card, 1, 1), "card classic fallback");
+            Check(CharacterAt(movie, card, 34, 1) == CharacterAt(movie, card, 5, 1), "card classic fallback 2");
+            Reparse(movie);
+        }
+    }
 }
 
 } // namespace

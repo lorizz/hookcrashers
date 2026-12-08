@@ -1,17 +1,18 @@
-// Writes characters/test_character/character.swf: every piece of the Green
+// Writes characters/lee_mirea/character.swf: every piece of the Green
 // Knight (body parts in Fresh and Classic, HUD, select and map portraits)
 // taken from the game movies with the green turned purple. It exercises every
 // symbol of docs/character-sprite-injections.md.
 //
 //   clang++ -std=c++17 -I../../../src tools/MakeTestCharacter.cpp ../../../src/SWF/CharacterSprites.cpp \
 //       ../../../src/SWF/Edit/*.cpp -lz -o make-test-character
-//   ./make-test-character <folder with the movie_*.cok6.swf dumps> characters/test_character/character.swf [portrait.jpg|portrait.swf]
+//   ./make-test-character <folder with the movie_*.cok6.swf dumps> characters/lee_mirea/character.swf [portrait.jpg|portrait.swf]
 // With a JPEG, the Fresh select and map portraits are that picture (a shape
 // with a bitmap fill, DefineBitsJPEG3), stretched over the vanilla portrait.
 // The engine does not draw bitmap fills: use a SWF instead, whose
-// portrait_fresh and map_fresh symbols (vector art) are copied.
+// portrait_fresh, map_fresh, menu_fresh and menu_icon symbols (vector art)
+// are copied.
 // Dumps (uncompressed): movie_player_new, movie_player, movie_main, movie_lobby,
-// movie_map (Classic), movie_map_new.
+// movie_map (Classic), movie_map_new, movie_menu.
 #include "SWF/CharacterSprites.h"
 #include "SWF/Edit/FrameOps.h"
 #include "SWF/Edit/MovieOps.h"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <utility>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -455,6 +457,27 @@ int main(int argc, char** argv) {
             }
         } else if (entry[2] && !Take(out, source, sprite, kGreenKnight + CS::kFreshPortraitOffset, entry[2])) {
             return 1;
+        }
+    }
+
+    {
+        // Player card of the menu (`stats`.portrait #357) and its Fresh overlay (#47).
+        Source menu;
+        if (!Load(dir + "/movie_menu.cok6.swf", menu)) return 1;
+        if (!Take(out, menu, 357, kGreenKnight, "menu_classic")) return 1;
+        const std::pair<const char*, std::uint16_t> fresh[] = {{"menu_fresh", 357}, {"menu_icon", 47}};
+        for (const auto& entry : fresh) {
+            const std::uint16_t own = pictureIsSwf ? pictureLibrary.Find(entry.first) : 0;
+            if (own) {
+                if (!ImportSymbol(out, pictureLibrary, own, pictureImported, entry.first, error)) {
+                    std::fprintf(stderr, "%s: %s\n", entry.first, error.c_str());
+                    return 1;
+                }
+                ++g_symbols;
+                std::printf("%s: copied from %s\n", entry.first, argv[3]);
+            } else if (!Take(out, menu, entry.second, kGreenKnight + CS::kMenuFreshOffset, entry.first)) {
+                return 1;
+            }
         }
     }
 

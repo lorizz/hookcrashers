@@ -109,6 +109,9 @@ void Install() {
     Register("lobby", [](SWF::Edit::Movie& movie, std::string& error) {
         return CS::PatchLobbyPortraits(movie, g_addons, error);
     });
+    Register("menu", [](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchMenu(movie, g_addons, error);
+    });
 }
 
 } // namespace HookCrashers::Characters::Graphics
