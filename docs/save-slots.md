@@ -107,3 +107,22 @@ Every original value is checked first; with another game build nothing is
 patched. `diagnostics\dump_menu` makes HookCrashers write every decrypted
 movie to `diagnostics\swf_runtime\` (the SWF `FileLength` of MENU is stale,
 the dump follows the tags to End).
+
+## Deleting saves from Steam Cloud
+
+Castle Crashers saves through Steam Remote Storage, so a file moved out of
+`userdata/<id>/204360/remote` comes back from Steam Cloud at the next start.
+To delete saves for good, write their names in `HookCrashers.cloud-delete.txt`
+next to `castle.exe`, one per line (`#` starts a comment):
+
+```
+hc_slot1.dat
+hc_slot1.meta
+hc_slots.cfg
+```
+
+At the next start, before the slots are read, HookCrashers deletes each file
+through Steam (`FileDelete`, so Steam Cloud drops it too), logs every name and
+removes the list, so the deletions run once. If the list cannot be removed,
+nothing is deleted. `cc_save.dat`, the vanilla save, is never deleted, and
+names with a path are skipped.

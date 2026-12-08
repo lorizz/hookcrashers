@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -386,6 +387,53 @@ int ImportLegacySave() {
     return index;
 }
 
+// One-time cloud cleanup: HookCrashers.cloud-delete.txt next to castle.exe lists
+// Steam Remote Storage files (one name per line, '#' comments). They are deleted
+// through Steam, so they leave Steam Cloud too (moving the local files away does
+// not: Steam downloads them again). The list is removed once read. cc_save.dat,
+// the vanilla save, is never deleted.
+void RunCloudDeleteList() {
+    char exe[MAX_PATH] {};
+    const DWORD length = GetModuleFileNameA(nullptr, exe, MAX_PATH);
+    if (!length || length >= MAX_PATH) return;
+    std::string path(exe, length);
+    path = path.substr(0, path.find_last_of("\\/") + 1) + "HookCrashers.cloud-delete.txt";
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return;
+    std::string text;
+    char buffer[512];
+    for (std::size_t read; (read = std::fread(buffer, 1, sizeof(buffer), file)) > 0;) text.append(buffer, read);
+    std::fclose(file);
+    if (!DeleteFileA(path.c_str())) {
+        // Never run the same deletions twice: without removing the list, do nothing.
+        Core::Logger::Error("SaveSlots: cannot remove %s; cloud delete list ignored", path.c_str());
+        return;
+    }
+    int deleted = 0;
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string name = text.substr(start, end - start);
+        start = end + 1;
+        while (!name.empty() && (name.back() == '\r' || name.back() == ' ' || name.back() == '\t')) name.pop_back();
+        name.erase(0, name.find_first_not_of(" \t"));
+        if (name.empty() || name[0] == '#') continue;
+        if (name.find_first_of("\\/:") != std::string::npos || _stricmp(name.c_str(), kVanillaSaveName) == 0) {
+            Core::Logger::Warn("SaveSlots: cloud delete skipped '%s'", name.c_str());
+            continue;
+        }
+        if (!g_storage.Exists(name)) {
+            Core::Logger::Info("SaveSlots: cloud delete '%s': not found", name.c_str());
+            continue;
+        }
+        const bool ok = g_storage.Delete(name);
+        deleted += ok ? 1 : 0;
+        Core::Logger::Info("SaveSlots: cloud delete '%s': %s", name.c_str(), ok ? "deleted" : "FAILED");
+    }
+    Core::Logger::Info("SaveSlots: cloud delete list done, %d files deleted", deleted);
+}
+
 bool Initialize() {
     if (g_initTried) return g_ready;
     g_initTried = true;
@@ -394,6 +442,7 @@ bool Initialize() {
                             SaveFileRedirect::SaveFileName().c_str());
         return false;
     }
+    RunCloudDeleteList();
     for (int index = 1; index <= kMaxSlots; ++index) LoadSlot(index);
     g_config = ReadConfig();
     const int imported = ImportLegacySave();
