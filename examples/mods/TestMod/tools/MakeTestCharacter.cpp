@@ -4,12 +4,15 @@
 // symbol of docs/character-sprite-injections.md.
 //
 //   clang++ -std=c++17 -I../../../src tools/MakeTestCharacter.cpp ../../../src/SWF/CharacterSprites.cpp \
-//       ../../../src/SWF/Edit/*.cpp -o make-test-character
-//   ./make-test-character <folder with the movie_*.cok6.swf dumps> characters/test_character/character.swf
+//       ../../../src/SWF/Edit/*.cpp -lz -o make-test-character
+//   ./make-test-character <folder with the movie_*.cok6.swf dumps> characters/test_character/character.swf [portrait.jpg]
+// With a JPEG, the Fresh select and map portraits are that picture (a shape
+// with a bitmap fill, DefineBitsJPEG3), stretched over the vanilla portrait.
 // Dumps (uncompressed): movie_player_new, movie_player, movie_main, movie_lobby,
 // movie_map (Classic), movie_map_new.
 #include "SWF/CharacterSprites.h"
 #include "SWF/Edit/FrameOps.h"
+#include "SWF/Edit/MovieOps.h"
 #include "SWF/Edit/SwfImport.h"
 #include "SWF/Edit/SwfMovie.h"
 #include "SWF/Edit/SwfRefs.h"
@@ -21,6 +24,8 @@
 #include <iterator>
 #include <string>
 #include <vector>
+
+#include <zlib.h>
 
 using namespace HookCrashers::SWF;
 using namespace HookCrashers::SWF::Edit;
@@ -222,6 +227,153 @@ bool Take(Movie& out, Source& source, std::uint16_t sprite, int frame, const std
     return true;
 }
 
+
+// Width and height of a baseline/progressive JPEG (SOF marker).
+bool JpegSize(const std::vector<std::uint8_t>& jpeg, int& width, int& height) {
+    for (std::size_t at = 2; at + 9 < jpeg.size();) {
+        if (jpeg[at] != 0xFF) return false;
+        const int marker = jpeg[at + 1];
+        const int length = (jpeg[at + 2] << 8) | jpeg[at + 3];
+        if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+            height = (jpeg[at + 5] << 8) | jpeg[at + 6];
+            width = (jpeg[at + 7] << 8) | jpeg[at + 8];
+            return true;
+        }
+        at += 2 + static_cast<std::size_t>(length);
+    }
+    return false;
+}
+
+class BitWriter {
+public:
+    void U(std::uint32_t v, int n) {
+        for (int i = n - 1; i >= 0; --i) {
+            if (m_bit == 0) out.push_back(0);
+            if ((v >> i) & 1) out.back() |= static_cast<std::uint8_t>(0x80 >> m_bit);
+            m_bit = (m_bit + 1) & 7;
+        }
+    }
+    std::vector<std::uint8_t> out;
+
+private:
+    int m_bit = 0;
+};
+
+int SignedBits(std::int32_t v) {
+    std::uint32_t m = v < 0 ? ~static_cast<std::uint32_t>(v) : static_cast<std::uint32_t>(v);
+    int n = 1;
+    while (m) {
+        ++n;
+        m >>= 1;
+    }
+    return n;
+}
+
+// Bounds (pixels) of the drawing of a portrait frame: its first shape, placed
+// without rotation.
+bool ArtBounds(Source& source, std::uint16_t sprite, int frame, double out[4]) {
+    DisplayList list;
+    std::string error;
+    if (!DisplayListAt(source.movie, sprite, frame, list, error)) return false;
+    for (const auto& entry : CS::ArtOf(source.movie, list)) {
+        Placement p;
+        ParsePlacement(entry.second, p);
+        Tag* shape = source.movie.FindDefinition(p.characterId);
+        if (!shape || (shape->code != 2 && shape->code != 22 && shape->code != 32)) continue;
+        Bits b(shape->payload, 2);
+        const int n = static_cast<int>(b.U(5));
+        std::int32_t v[4];
+        for (int i = 0; i < 4; ++i) {
+            const std::uint32_t raw = b.U(n);
+            v[i] = static_cast<std::int32_t>(raw << (32 - n)) >> (32 - n);
+        }
+        const double sx = p.hasMatrix ? p.matrix.scaleX : 1, sy = p.hasMatrix ? p.matrix.scaleY : 1;
+        const double tx = p.hasMatrix ? p.matrix.translateX : 0, ty = p.hasMatrix ? p.matrix.translateY : 0;
+        out[0] = v[0] / 20.0 * sx + tx;
+        out[1] = v[1] / 20.0 * sx + tx;
+        out[2] = v[2] / 20.0 * sy + ty;
+        out[3] = v[3] / 20.0 * sy + ty;
+        return true;
+    }
+    return false;
+}
+
+// The JPEG (once per movie) and a sprite with a rectangle filled by it over
+// `bounds`, exported as `name`.
+bool TakePicture(Movie& out, const std::vector<std::uint8_t>& jpeg, std::uint16_t& bitmap, const double bounds[4],
+                 const std::string& name) {
+    int width = 0, height = 0;
+    if (!JpegSize(jpeg, width, height)) {
+        std::fprintf(stderr, "%s: not a JPEG\n", name.c_str());
+        return false;
+    }
+    if (!bitmap) {
+        // DefineBitsJPEG3: id, JPEG size, JPEG, zlib alpha (opaque).
+        std::vector<std::uint8_t> alpha(static_cast<std::size_t>(width) * height, 0xFF);
+        uLongf packedSize = compressBound(static_cast<uLong>(alpha.size()));
+        std::vector<std::uint8_t> packed(packedSize);
+        if (compress2(packed.data(), &packedSize, alpha.data(), static_cast<uLong>(alpha.size()), 9) != Z_OK) return false;
+        packed.resize(packedSize);
+        bitmap = out.AllocateId();
+        Tag tag;
+        tag.code = 35;
+        tag.payload = {static_cast<std::uint8_t>(bitmap), static_cast<std::uint8_t>(bitmap >> 8)};
+        for (int i = 0; i < 4; ++i) tag.payload.push_back(static_cast<std::uint8_t>(jpeg.size() >> (8 * i)));
+        tag.payload.insert(tag.payload.end(), jpeg.begin(), jpeg.end());
+        tag.payload.insert(tag.payload.end(), packed.begin(), packed.end());
+        if (!out.AddDefinition(std::move(tag))) return false;
+    }
+    const std::uint16_t shapeId = out.AllocateId();
+    Tag shape;
+    shape.code = 32;
+    shape.payload = BuildShape(shapeId, {Polygon {{bounds[0], bounds[2], bounds[1], bounds[2], bounds[1], bounds[3],
+                                                   bounds[0], bounds[3]},
+                                                  0xFFFFFFFF}});
+    // The solid fill (type 0 + RGBA after id, RECT and the count) becomes a
+    // clipped bitmap fill: the picture stretched over the bounds.
+    std::size_t at = 2 + (5 + 4 * (shape.payload[2] >> 3) + 7) / 8;
+    if (shape.payload[at] != 1 || shape.payload[at + 1] != 0x00) return false;
+    BitWriter m;
+    const auto fixed = [](double v) { return static_cast<std::int32_t>(std::lround(v * 65536.0)); };
+    const std::int32_t scale[2] = {fixed(20.0 * (bounds[1] - bounds[0]) / width),
+                                   fixed(20.0 * (bounds[3] - bounds[2]) / height)};
+    const std::int32_t move[2] = {static_cast<std::int32_t>(std::lround(bounds[0] * 20)),
+                                  static_cast<std::int32_t>(std::lround(bounds[2] * 20))};
+    const int scaleBits = std::max(SignedBits(scale[0]), SignedBits(scale[1]));
+    const int moveBits = std::max(SignedBits(move[0]), SignedBits(move[1]));
+    m.U(1, 1);
+    m.U(static_cast<std::uint32_t>(scaleBits), 5);
+    m.U(static_cast<std::uint32_t>(scale[0]), scaleBits);
+    m.U(static_cast<std::uint32_t>(scale[1]), scaleBits);
+    m.U(0, 1);
+    m.U(static_cast<std::uint32_t>(moveBits), 5);
+    m.U(static_cast<std::uint32_t>(move[0]), moveBits);
+    m.U(static_cast<std::uint32_t>(move[1]), moveBits);
+    std::vector<std::uint8_t> fill = {0x41, static_cast<std::uint8_t>(bitmap), static_cast<std::uint8_t>(bitmap >> 8)};
+    fill.insert(fill.end(), m.out.begin(), m.out.end());
+    shape.payload.erase(shape.payload.begin() + static_cast<std::ptrdiff_t>(at + 1),
+                        shape.payload.begin() + static_cast<std::ptrdiff_t>(at + 6));
+    shape.payload.insert(shape.payload.begin() + static_cast<std::ptrdiff_t>(at + 1), fill.begin(), fill.end());
+    if (!out.AddDefinition(std::move(shape))) return false;
+
+    const std::uint16_t symbol = out.CreateSprite(1);
+    Placement p;
+    p.depth = 1;
+    p.characterId = shapeId;
+    p.hasMatrix = true;
+    if (!out.AddPlacement(symbol, 1, p)) return false;
+    Tag exports;
+    exports.code = TagExportAssets;
+    exports.payload = {1, 0, static_cast<std::uint8_t>(symbol), static_cast<std::uint8_t>(symbol >> 8)};
+    exports.payload.insert(exports.payload.end(), name.begin(), name.end());
+    exports.payload.push_back(0);
+    out.tags.insert(out.tags.end() - 1, exports);
+    ++g_symbols;
+    std::printf("%s: %dx%d JPEG over (%.1f..%.1f, %.1f..%.1f)\n", name.c_str(), width, height, bounds[0], bounds[1],
+                bounds[2], bounds[3]);
+    return true;
+}
+
 int FieldFrame(const CS::PartSprite& part) {
     const CS::PartFrames f = CS::VanillaPartFrames(kGreenKnight);
     return part.field == 'h' ? f.helmet : part.field == 's' ? f.shield : f.emblem;
@@ -230,10 +382,20 @@ int FieldFrame(const CS::PartSprite& part) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::fprintf(stderr, "usage: %s <dumps folder> <character.swf>\n", argv[0]);
+    if (argc != 3 && argc != 4) {
+        std::fprintf(stderr, "usage: %s <dumps folder> <character.swf> [fresh portrait.jpg]\n", argv[0]);
         return 1;
     }
+    std::vector<std::uint8_t> picture;
+    if (argc == 4) {
+        std::ifstream in(argv[3], std::ios::binary);
+        picture.assign(std::istreambuf_iterator<char>(in), {});
+        if (picture.empty()) {
+            std::fprintf(stderr, "cannot read %s\n", argv[3]);
+            return 1;
+        }
+    }
+    std::uint16_t pictureBitmap = 0;
     const std::string dir = argv[1];
     const std::vector<std::uint8_t> empty = EmptyMovie();
     Movie out;
@@ -266,7 +428,15 @@ int main(int argc, char** argv) {
         if (!Load(dir + entry[0], source)) return 1;
         const std::uint16_t sprite = CS::SpritesWithLabel(source.movie, "customslots_1").at(0);
         if (entry[1] && !Take(out, source, sprite, kGreenKnight + CS::kClassicPortraitOffset, entry[1])) return 1;
-        if (entry[2] && !Take(out, source, sprite, kGreenKnight + CS::kFreshPortraitOffset, entry[2])) return 1;
+        if (entry[2] && !picture.empty()) {
+            double bounds[4];
+            if (!ArtBounds(source, sprite, kGreenKnight + CS::kFreshPortraitOffset, bounds) ||
+                !TakePicture(out, picture, pictureBitmap, bounds, entry[2])) {
+                return 1;
+            }
+        } else if (entry[2] && !Take(out, source, sprite, kGreenKnight + CS::kFreshPortraitOffset, entry[2])) {
+            return 1;
+        }
     }
 
     int recolored = 0, failed = 0;
