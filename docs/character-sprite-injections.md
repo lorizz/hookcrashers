@@ -144,7 +144,7 @@ manca usa il frame del personaggio `base`):
 | `menu_classic` / `menu_fresh` | menu #357, ritratto della scheda giocatore (`stats`) |
 | `menu_icon` | menu #47, icona sopra la scheda in Fresh (`pbp_charicons_stats`) |
 | `new_slot01` … `new_slot39` | player_new, slot skin 1–39 (sezione 2) |
-| `new_helmet_2023`, `new_belt_132` | player_new, parti senza slot |
+| `new_2023`, `new_132` (`new_<sprite id>`) | player_new, parti senza slot skin (elmo #2023, cintura #132) |
 | `old_<id>` (es. `old_76`, `old_968`, `old_138`, `old_102`) | player classic, per sprite id vanilla (sezione 3) |
 
 Il loader, per ogni movie che si carica, fa `Import` dal solo
