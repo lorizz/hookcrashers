@@ -5,9 +5,11 @@
 //
 //   clang++ -std=c++17 -I../../../src tools/MakeTestCharacter.cpp ../../../src/SWF/CharacterSprites.cpp \
 //       ../../../src/SWF/Edit/*.cpp -lz -o make-test-character
-//   ./make-test-character <folder with the movie_*.cok6.swf dumps> characters/test_character/character.swf [portrait.jpg]
+//   ./make-test-character <folder with the movie_*.cok6.swf dumps> characters/test_character/character.swf [portrait.jpg|portrait.swf]
 // With a JPEG, the Fresh select and map portraits are that picture (a shape
 // with a bitmap fill, DefineBitsJPEG3), stretched over the vanilla portrait.
+// The engine does not draw bitmap fills: use a SWF instead, whose
+// portrait_fresh and map_fresh symbols (vector art) are copied.
 // Dumps (uncompressed): movie_player_new, movie_player, movie_main, movie_lobby,
 // movie_map (Classic), movie_map_new.
 #include "SWF/CharacterSprites.h"
@@ -396,6 +398,15 @@ int main(int argc, char** argv) {
         }
     }
     std::uint16_t pictureBitmap = 0;
+    Library pictureLibrary;
+    const bool pictureIsSwf = argc == 4 && std::string(argv[3]).size() > 4 &&
+                              std::string(argv[3]).substr(std::string(argv[3]).size() - 4) == ".swf";
+    ImportMap pictureImported;
+    std::string pictureError;
+    if (pictureIsSwf && !pictureLibrary.LoadFile(argv[3], pictureError)) {
+        std::fprintf(stderr, "%s\n", pictureError.c_str());
+        return 1;
+    }
     const std::string dir = argv[1];
     const std::vector<std::uint8_t> empty = EmptyMovie();
     Movie out;
@@ -428,7 +439,15 @@ int main(int argc, char** argv) {
         if (!Load(dir + entry[0], source)) return 1;
         const std::uint16_t sprite = CS::SpritesWithLabel(source.movie, "customslots_1").at(0);
         if (entry[1] && !Take(out, source, sprite, kGreenKnight + CS::kClassicPortraitOffset, entry[1])) return 1;
-        if (entry[2] && !picture.empty()) {
+        if (entry[2] && pictureIsSwf) {
+            const std::uint16_t source = pictureLibrary.Find(entry[2]);
+            if (!source || !ImportSymbol(out, pictureLibrary, source, pictureImported, entry[2], error)) {
+                std::fprintf(stderr, "%s: %s\n", entry[2], source ? error.c_str() : "missing");
+                return 1;
+            }
+            ++g_symbols;
+            std::printf("%s: copied from %s\n", entry[2], argv[3]);
+        } else if (entry[2] && !picture.empty()) {
             double bounds[4];
             if (!ArtBounds(source, sprite, kGreenKnight + CS::kFreshPortraitOffset, bounds) ||
                 !TakePicture(out, picture, pictureBitmap, bounds, entry[2])) {
@@ -441,7 +460,11 @@ int main(int argc, char** argv) {
 
     int recolored = 0, failed = 0;
     for (Tag& tag : out.tags) {
-        if (tag.code == 2 || tag.code == 22 || tag.code == 32 || tag.code == 83) {
+        bool picturePart = false; // the portrait from the SWF stays as drawn
+        for (const auto& entry : pictureImported) {
+            if (tag.payload.size() >= 2 && (tag.payload[0] | (tag.payload[1] << 8)) == entry.second) picturePart = true;
+        }
+        if (!picturePart && (tag.code == 2 || tag.code == 22 || tag.code == 32 || tag.code == 83)) {
             if (RecolorShape(tag)) ++recolored;
             else ++failed;
         }
