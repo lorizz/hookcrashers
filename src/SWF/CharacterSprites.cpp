@@ -127,6 +127,20 @@ DisplayList ReplaceArt(Movie& movie, const DisplayList& base, std::uint16_t art)
     return out;
 }
 
+} // namespace
+
+DisplayList ArtOf(Movie& movie, const DisplayList& list) {
+    ArtTest test(movie);
+    DisplayList out;
+    for (const auto& entry : list) {
+        Edit::Placement p;
+        if (Edit::ParsePlacement(entry.second, p) && p.name.empty() && test.IsArt(p.characterId)) out.insert(entry);
+    }
+    return out;
+}
+
+namespace {
+
 // The art for one frame: frame `fallback` of the sprite (the base
 // character), with its drawing replaced by `symbol` when the library has it.
 bool Content(Movie& movie, Importer& importer, const Addon& addon, const std::string& symbol, std::uint16_t sprite,
@@ -335,6 +349,12 @@ bool PatchMain(Movie& movie, const std::vector<Addon>& addons, int firstAddonId,
     return true;
 }
 
+// map_classic / map_fresh, else the select portrait's symbol.
+std::string MapSymbol(const Addon& addon, bool fresh) {
+    const char* own = fresh ? "map_fresh" : "map_classic";
+    return addon.library && addon.library->Find(own) ? own : fresh ? "portrait_fresh" : "portrait_classic";
+}
+
 bool PatchMapPortraits(Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error) {
     const std::vector<std::uint16_t> found = SpritesWithLabel(movie, "customslots_1");
     if (found.size() != 1) return error = "map portrait sprite not found", false;
@@ -346,7 +366,7 @@ bool PatchMapPortraits(Movie& movie, bool fresh, const std::vector<Addon>& addon
         // Content first (the fallback frames are before the insertion).
         std::vector<DisplayList> content(static_cast<std::size_t>(count));
         for (int k = 0; k < count; ++k) {
-            if (!Content(movie, importer, addons[k], "portrait_fresh", sprite, addons[k].base + kFreshPortraitOffset,
+            if (!Content(movie, importer, addons[k], MapSymbol(addons[k], true), sprite, addons[k].base + kFreshPortraitOffset,
                          content[static_cast<std::size_t>(k)], error)) {
                 return false;
             }
@@ -355,7 +375,7 @@ bool PatchMapPortraits(Movie& movie, bool fresh, const std::vector<Addon>& addon
         for (int k = 0; k < count; ++k) frames[kFreshPortraitLastVanilla + 1 + k] = content[static_cast<std::size_t>(k)];
     } else {
         for (int k = 0; k < count; ++k) {
-            if (!Content(movie, importer, addons[k], "portrait_classic", sprite, addons[k].base + kClassicPortraitOffset,
+            if (!Content(movie, importer, addons[k], MapSymbol(addons[k], false), sprite, addons[k].base + kClassicPortraitOffset,
                          frames[33 + k + kClassicPortraitOffset], error)) {
                 return false;
             }

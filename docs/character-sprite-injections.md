@@ -136,8 +136,9 @@ manca usa il frame del personaggio `base`):
 
 | Export | Destinazione |
 |---|---|
-| `portrait_classic` | lobby #180 (frame classic), map #290, menu #47 |
-| `portrait_fresh` | lobby #180 (frame fresh), map_new #763, menu #47 |
+| `portrait_classic` | lobby #180 (frame classic); anche mappa se manca `map_classic` |
+| `portrait_fresh` | lobby #180 (frame fresh); anche mappa se manca `map_fresh` |
+| `map_classic` / `map_fresh` | map #290 / map_new #763 (scala diversa dal lobby in classic) |
 | `hud_classic` / `hud_fresh` | main #167 (`helmet` / `helmet+100`) |
 | `hud_bg` / `hud_itembg` | main #98 / #231 |
 | `menu_card` | menu #357 |
@@ -174,4 +175,5 @@ frame dell'addon. Un unico file da distribuire e da aprire in Flash/JPEXS.
   nel lobby; gli export `portrait_*` hanno la precedenza.
 - Menu (#47 `pbp_charicons_stats`, #357 `portraitnum`) non ancora gestiti: il
   frame lo sceglie il codice nativo.
-- Esempio: `examples/mods/TestMod/tools/MakeStickman.cpp` (stickman).
+- Esempio: `examples/mods/TestMod/tools/MakeTestCharacter.cpp` prende tutti i pezzi
+  del Green Knight dagli SWF del gioco e li ricolora viola (Purple Knight).

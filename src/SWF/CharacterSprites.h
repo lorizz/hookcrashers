@@ -7,6 +7,7 @@
 // that `characters/<name>/character.swf` exports; a missing symbol repeats
 // the frame of the addon's base character.
 // Platform independent and unit tested.
+#include "Edit/FrameOps.h"
 #include "Edit/SwfImport.h"
 #include "Edit/SwfMovie.h"
 
@@ -69,6 +70,9 @@ bool PatchMapPortraits(Edit::Movie& movie, bool fresh, const std::vector<Addon>&
 
 // lobby: art of the select portraits (the frames are added by Cok6LoadHook).
 bool PatchLobbyPortraits(Edit::Movie& movie, const std::vector<Addon>& addons, std::string& error);
+
+// The entries of `list` that are drawing only (what a symbol replaces).
+Edit::DisplayList ArtOf(Edit::Movie& movie, const Edit::DisplayList& list);
 
 // Sprites with a frame label `label`, in definition order.
 std::vector<std::uint16_t> SpritesWithLabel(Edit::Movie& movie, const std::string& label);
