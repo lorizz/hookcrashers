@@ -415,20 +415,28 @@ bool PatchLobbyPortraits(Movie& movie, const std::vector<Addon>& addons, std::st
 
 namespace {
 
-// Sprite placed as `child` by the sprite exported as `symbol` (0 if none).
-std::uint16_t ExportedChild(Movie& movie, const std::string& symbol, const std::string& child) {
-    for (const Tag& tag : movie.tags) {
+// Id of the sprite exported as `symbol` (0 if none); with `remove` the
+// export entry is dropped.
+std::uint16_t Exported(Movie& movie, const std::string& symbol, bool remove) {
+    for (Tag& tag : movie.tags) {
         if (tag.code != Edit::TagExportAssets || tag.payload.size() < 2) continue;
         const std::size_t count = tag.payload[0] | (tag.payload[1] << 8);
         std::size_t at = 2;
         for (std::size_t i = 0; i < count && at + 2 < tag.payload.size(); ++i) {
+            const std::size_t begin = at;
             const std::uint16_t id = static_cast<std::uint16_t>(tag.payload[at] | (tag.payload[at + 1] << 8));
             at += 2;
             std::string name;
             while (at < tag.payload.size() && tag.payload[at]) name += static_cast<char>(tag.payload[at++]);
             ++at;
-            Edit::Placement p;
-            if (name == symbol && movie.FindPlacement(id, child, p)) return p.characterId;
+            if (name != symbol) continue;
+            if (remove) {
+                tag.payload.erase(tag.payload.begin() + static_cast<std::ptrdiff_t>(begin),
+                                  tag.payload.begin() + static_cast<std::ptrdiff_t>(at));
+                tag.payload[0] = static_cast<std::uint8_t>(count - 1);
+                tag.payload[1] = static_cast<std::uint8_t>((count - 1) >> 8);
+            }
+            return id;
         }
     }
     return 0;
@@ -446,8 +454,25 @@ bool PatchMenu(Movie& movie, const std::vector<Addon>& addons, std::string& erro
     const int count = static_cast<int>(addons.size());
     Importer importer(movie);
     for (const Target& target : targets) {
-        const std::uint16_t sprite = ExportedChild(movie, target.symbol, "portrait");
-        if (!sprite) return error = std::string("menu: no portrait in ") + target.symbol, false;
+        // The native code and HookCrashers' menu assets use fixed ids of this
+        // movie: nothing that exists moves. The card and its portrait are
+        // copied (new definitions go after the last one) and the export points
+        // to the copy.
+        const std::uint16_t card = Exported(movie, target.symbol, false);
+        int index = -1;
+        for (int i = 0; card && i < movie.PlacementCount(card); ++i) {
+            Edit::Placement p;
+            if (movie.PlacementAt(card, i, p) && p.name == "portrait") index = i;
+        }
+        Edit::Placement portrait;
+        if (index < 0 || !movie.PlacementAt(card, index, portrait)) {
+            return error = std::string("menu: no portrait in ") + target.symbol, false;
+        }
+        const std::uint16_t sprite = movie.CloneSprite(portrait.characterId);
+        const std::uint16_t copy = movie.CloneSprite(card);
+        if (!sprite || !copy || !movie.SetPlacementCharacterAt(copy, index, sprite)) {
+            return error = std::string("menu: cannot copy ") + target.symbol, false;
+        }
         std::map<int, DisplayList> frames;
         std::vector<DisplayList> content(static_cast<std::size_t>(count));
         for (int k = 0; k < count; ++k) {
@@ -463,6 +488,12 @@ bool PatchMenu(Movie& movie, const std::vector<Addon>& addons, std::string& erro
         if (!Edit::InsertFrames(movie, sprite, kMenuFreshLastVanilla, count, error)) return false;
         for (int k = 0; k < count; ++k) frames[kMenuFreshLastVanilla + 1 + k] = content[static_cast<std::size_t>(k)];
         if (!Edit::WriteFrames(movie, sprite, frames, error)) return false;
+        Exported(movie, target.symbol, true);
+        Tag tag;
+        tag.code = Edit::TagExportAssets;
+        tag.payload = {1, 0, static_cast<std::uint8_t>(copy), static_cast<std::uint8_t>(copy >> 8)};
+        tag.payload.insert(tag.payload.end(), target.symbol, target.symbol + std::strlen(target.symbol) + 1);
+        if (!movie.AddDefinition(tag)) return error = "menu: cannot export the copy", false;
     }
     return true;
 }

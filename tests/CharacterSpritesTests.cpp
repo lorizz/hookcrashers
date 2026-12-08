@@ -1,6 +1,7 @@
-// clang++ -std=c++17 -Wall -Isrc tests/CharacterSpritesTests.cpp src/SWF/CharacterSprites.cpp src/SWF/Edit/*.cpp
+// clang++ -std=c++17 -Wall -Isrc tests/CharacterSpritesTests.cpp src/SWF/CharacterSprites.cpp src/SWF/SaveSlotButtonAsset.cpp src/SWF/Edit/*.cpp -lz
 // Optional: HC_TEST_SWF_DIR=<folder with the game's movie_*.cok6.swf dumps> (never in CI).
 #include "SWF/CharacterSprites.h"
+#include "SWF/SaveSlotButtonAsset.h"
 #include "SWF/Edit/FrameOps.h"
 #include "SWF/Edit/MovieOps.h"
 #include "SWF/Edit/SwfRefs.h"
@@ -244,17 +245,44 @@ void TestGame(const std::string& dir) {
         if (!raw.empty()) {
             Movie movie;
             Check(movie.Parse(raw.data(), Movie::MeasureLength(raw.data(), raw.size()), error, 0), "menu: " + error);
-            const std::uint16_t card = 357, icon = 47; // stats.portrait, pbp_charicons_stats.portrait
-            const int cardFrames = movie.FrameCount(card), iconFrames = movie.FrameCount(icon);
-            const std::uint16_t slot1 = CharacterAt(movie, card, 133, 1);
+            std::vector<std::uint8_t> button;
+            Check(SaveSlotButtonAsset::Build(raw.data(), raw.size(), button, error), "vanilla save button: " + error);
+            const int cardFrames = movie.FrameCount(357), iconFrames = movie.FrameCount(47);
+            const std::uint16_t slot1 = CharacterAt(movie, 357, 133, 1);
             Check(CS::PatchMenu(movie, addons, error), "patch menu: " + error);
-            Check(movie.FrameCount(card) == cardFrames + 2 && movie.FrameCount(icon) == iconFrames + 2, "menu frames");
-            Check(CharacterAt(movie, card, 135, 1) == slot1, "workshop card moved");
-            Check(CharacterAt(movie, card, 134, 1) == CharacterAt(movie, card, 105, 1), "card fresh fallback");
-            Check(CharacterAt(movie, icon, 134, 1) == CharacterAt(movie, icon, 105, 1), "icon fresh fallback");
-            Check(CharacterAt(movie, card, 33, 1) == CharacterAt(movie, card, 1, 1), "card classic fallback");
-            Check(CharacterAt(movie, card, 34, 1) == CharacterAt(movie, card, 5, 1), "card classic fallback 2");
-            Reparse(movie);
+            Check(movie.FrameCount(357) == cardFrames && movie.FrameCount(47) == iconFrames, "vanilla sprites unchanged");
+            Movie out = Reparse(movie);
+            Placement p;
+            const auto exported = [&](const char* name) {
+                std::uint16_t id = 0;
+                for (const Tag& tag : out.tags) {
+                    if (tag.code != TagExportAssets) continue;
+                    std::size_t at = 2;
+                    for (int i = 0; i < (tag.payload[0] | tag.payload[1] << 8); ++i) {
+                        const std::uint16_t e = static_cast<std::uint16_t>(tag.payload[at] | tag.payload[at + 1] << 8);
+                        const std::string n(reinterpret_cast<const char*>(&tag.payload[at + 2]));
+                        at += 3 + n.size();
+                        if (n == name) id = id ? 0xFFFF : e; // 0xFFFF: exported twice
+                    }
+                }
+                return id;
+            };
+            const std::uint16_t stats = exported("stats"), overlay = exported("pbp_charicons_stats");
+            Check(stats > 1000 && stats != 0xFFFF && overlay > 1000 && overlay != 0xFFFF, "exports point to the copies");
+            Check(out.FindPlacement(stats, "portrait", p) && p.characterId > 1000, "card copy");
+            const std::uint16_t card = p.characterId;
+            Check(out.FindPlacement(overlay, "portrait", p) && p.characterId > 1000, "overlay copy");
+            const std::uint16_t icon = p.characterId;
+            Check(out.FrameCount(card) == cardFrames + 2 && out.FrameCount(icon) == iconFrames + 2, "menu frames");
+            Check(CharacterAt(out, card, 135, 1) == slot1, "workshop card moved");
+            Check(CharacterAt(out, card, 134, 1) == CharacterAt(out, card, 105, 1), "card fresh fallback");
+            Check(CharacterAt(out, icon, 134, 1) == CharacterAt(out, icon, 105, 1), "icon fresh fallback");
+            Check(CharacterAt(out, card, 33, 1) == CharacterAt(out, card, 1, 1), "card classic fallback");
+            Check(CharacterAt(out, card, 34, 1) == CharacterAt(out, card, 5, 1), "card classic fallback 2");
+            Check(CharacterAt(out, card, 103, 1) == CharacterAt(out, 357, 103, 1), "vanilla card frames");
+            // Fixed ids of the vanilla movie stay valid (save slot button).
+            const Bytes data = out.Serialize(0);
+            Check(SaveSlotButtonAsset::Build(data.data(), data.size(), button, error), "save button after: " + error);
         }
     }
 }
