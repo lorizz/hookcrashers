@@ -145,6 +145,7 @@
     <ClCompile Include="src\Characters\CharacterStorage.cpp" />
     <ClCompile Include="src\Characters\CharacterStridePatch.cpp" />
     <ClCompile Include="src\Characters\StridePatchCode.cpp" />
+    <ClCompile Include="src\Characters\ImmediateWidening.cpp" />
     <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\Config.cpp" />
     <ClCompile Include="src\Core\GamePoolExpansion.cpp" />
@@ -197,6 +198,7 @@
     <ClInclude Include="src\Characters\CharacterStorage.h" />
     <ClInclude Include="src\Characters\CharacterStridePatch.h" />
     <ClInclude Include="src\Characters\StridePatchCode.h" />
+    <ClInclude Include="src\Characters\ImmediateWidening.h" />
     <ClInclude Include="src\Core\CrashHandler.h" />
     <ClInclude Include="src\Core\Config.h" />
     <ClInclude Include="src\Core\GamePoolExpansion.h" />

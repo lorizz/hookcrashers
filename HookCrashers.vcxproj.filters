@@ -218,6 +218,8 @@
     <ClCompile Include="src\Characters\CharacterStridePatch.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="src\Characters\CharacterStridePatch.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="src\Characters\StridePatchCode.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\Characters\ImmediateWidening.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\Characters\ImmediateWidening.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\Characters\StridePatchCode.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="sdk\include\CurrentCharacterData.h"><Filter>Header Files</Filter></ClInclude>
   </ItemGroup>

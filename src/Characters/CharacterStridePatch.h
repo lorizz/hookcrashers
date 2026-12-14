@@ -11,6 +11,7 @@ struct Layout {
     std::uint32_t stride = 0x30;            // bytes per character record
     std::uint32_t sanitizeEnd = 0x821;      // CC_SanitizeCharacterSaveSlots loop end (keybinds + 1)
     std::uint32_t firstWorkshopIndex = 32;  // record index of the first workshop character
+    std::uint32_t recordCount = 42;         // records CC_CreateDefaultSave clears (base + workshop)
 };
 
 // Idempotent: a second call with the same layout is a no-op.

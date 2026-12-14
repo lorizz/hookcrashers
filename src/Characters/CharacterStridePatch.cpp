@@ -107,6 +107,10 @@ bool BuildCave(std::uintptr_t rva, std::size_t length, std::uintptr_t backRva, B
 } // namespace
 
 bool Apply(const Layout& layout) {
+    if (layout.recordCount > 0xFFFF) {
+        Core::Logger::Error("Character stride: %u records do not fit the 16-bit loop counter", layout.recordCount);
+        return false;
+    }
     if (g_done) {
         if (std::memcmp(&g_applied, &layout, sizeof(Layout)) == 0) return true;
         Core::Logger::Error("Character stride: already patched for record 0x%X; refusing 0x%X",
@@ -155,8 +159,8 @@ bool Apply(const Layout& layout) {
                 ok = false;
             }
         }
-        // The character-count patch has already rewritten the last byte (cmp di,count), so only the
-        // first six bytes are fixed; the cave keeps whatever count is there.
+        // The last byte (cmp di,count) may hold a count written by an earlier install, so only the
+        // first six bytes are fixed; the cave uses layout.recordCount.
         defaultClearOriginal = ReadBytes(kDefaultClearStepRva, kDefaultClearStep.size());
         if (!std::equal(kDefaultClearStep.begin(), kDefaultClearStep.end() - 1, defaultClearOriginal.begin())) {
             Core::Logger::Error("Character stride: unexpected code at rva=0x%06X", static_cast<unsigned>(kDefaultClearStepRva));
@@ -191,10 +195,11 @@ bool Apply(const Layout& layout) {
         if (!BuildCave(kDlcStepRva, kDlcStep.size(), kDlcStepRva + 9, dlc, patch)) return false;
         writes.push_back({kDlcStepRva, kDlcStep, patch});
 
-        // add esi,stride ; cmp di,count  -> back to the jb
+        // add esi,stride ; cmp di,count (imm16: the count passes 127 with 86 addons) -> back to the jb
         Bytes clear {0x81, 0xC6};
         for (auto b : U32(s)) clear.push_back(b);
-        clear.insert(clear.end(), {0x66, 0x83, 0xFF, defaultClearOriginal.back()});
+        clear.insert(clear.end(), {0x66, 0x81, 0xFF, static_cast<std::uint8_t>(layout.recordCount),
+                                   static_cast<std::uint8_t>(layout.recordCount >> 8)});
         if (!BuildCave(kDefaultClearStepRva, kDefaultClearStep.size(), kDefaultClearStepRva + 7, clear, patch)) return false;
         writes.push_back({kDefaultClearStepRva, defaultClearOriginal, patch});
 

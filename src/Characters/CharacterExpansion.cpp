@@ -3,6 +3,7 @@
 #include "CharacterFields.h"
 #include "CharacterRegistry.h"
 #include "CharacterStridePatch.h"
+#include "ImmediateWidening.h"
 #include "../Core/Logger.h"
 #include "../Core/Memory.h"
 #include "../Lobby/LobbyPortraitExpansion.h"
@@ -64,9 +65,65 @@ std::uint32_t ReadConstant(std::uintptr_t rva, std::uint8_t width) {
     return value & Mask(width);
 }
 
+// 1-byte constants are sign-extended imm8/disp8 (-128..127). A value outside
+// that range moves the instruction to a code cave with a full-width immediate
+// (ImmediateWidening). Region bytes written by an earlier install, by RVA.
+std::unordered_map<std::uintptr_t, std::vector<std::uint8_t>> g_WrittenRegions;
+std::uint8_t* g_Caves = nullptr;
+std::size_t g_CaveUsed = 0;
+constexpr std::size_t kCaveBytes = 4096;
+
+bool NeedsCave(const ConstantPatch& patch) {
+    return patch.width == 1 && !ImmediateWidening::FitsImm8(static_cast<std::int32_t>(patch.value));
+}
+
+std::vector<std::uint8_t> ReadRegion(std::uintptr_t rva, std::size_t size) {
+    const auto* at = reinterpret_cast<const std::uint8_t*>(Core::Memory::Va(rva));
+    return std::vector<std::uint8_t>(at, at + size);
+}
+
+// Builds the cave for `site` and returns the region replacement (jmp + nops).
+bool BuildWideCave(const ImmediateWidening::Site& site, std::int32_t value, std::vector<std::uint8_t>& replacement) {
+    if (!g_Caves) {
+        g_Caves = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kCaveBytes, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!g_Caves) return false;
+    }
+    std::uint8_t* cave = g_Caves + g_CaveUsed;
+    const auto caveVa = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(cave));
+    const auto siteVa = static_cast<std::uint32_t>(Core::Memory::Va(site.rva));
+    const std::vector<std::uint8_t> code = ImmediateWidening::BuildCave(site, value, siteVa, caveVa);
+    if (code.empty() || g_CaveUsed + code.size() > kCaveBytes) return false;
+    std::memcpy(cave, code.data(), code.size());
+    FlushInstructionCache(GetCurrentProcess(), cave, code.size());
+    g_CaveUsed += (code.size() + 15) & ~std::size_t {15};
+
+    replacement = {0xE9};
+    const std::uint32_t rel = caveVa - (siteVa + 5);
+    for (int i = 0; i < 4; ++i) replacement.push_back(static_cast<std::uint8_t>(rel >> (8 * i)));
+    replacement.resize(site.original.size(), 0x90);
+    return true;
+}
+
 bool ApplyVerified(const PatchSet& set) {
     bool matches = true;
     for (const ConstantPatch& patch : set.constants) {
+        if (NeedsCave(patch)) {
+            const ImmediateWidening::Site* site = ImmediateWidening::FindSite(patch.rva);
+            if (!site || !ImmediateWidening::FitsWide(site->original, static_cast<std::int32_t>(patch.value))) {
+                Core::Logger::Error("Character expansion: value %d at rva=0x%08X does not fit and the site cannot be widened",
+                                    static_cast<int>(patch.value), static_cast<unsigned>(patch.rva));
+                matches = false;
+                continue;
+            }
+            const std::vector<std::uint8_t> current = ReadRegion(site->rva, site->original.size());
+            const auto previous = g_WrittenRegions.find(site->rva);
+            if (current != site->original && (previous == g_WrittenRegions.end() || current != previous->second)) {
+                Core::Logger::Error("Character expansion: unexpected code at rva=0x%08X (widened site)",
+                                    static_cast<unsigned>(site->rva));
+                matches = false;
+            }
+            continue;
+        }
         const std::uint32_t current = ReadConstant(patch.rva, patch.width);
         const auto previous = g_WrittenConstants.find(patch.rva);
         const bool known = current == (patch.original & Mask(patch.width)) ||
@@ -90,8 +147,26 @@ bool ApplyVerified(const PatchSet& set) {
         return false;
     }
 
+    // Caves first: if one cannot be built nothing has been written yet.
+    std::vector<std::pair<std::uintptr_t, std::vector<std::uint8_t>>> regions;
+    for (const ConstantPatch& patch : set.constants) {
+        if (!NeedsCave(patch)) continue;
+        const ImmediateWidening::Site& site = *ImmediateWidening::FindSite(patch.rva);
+        if (g_WrittenRegions.count(site.rva) && ReadRegion(site.rva, site.original.size()) == g_WrittenRegions[site.rva]) {
+            continue; // already widened by an earlier install
+        }
+        std::vector<std::uint8_t> replacement;
+        if (!BuildWideCave(site, static_cast<std::int32_t>(patch.value), replacement)) {
+            Core::Logger::Error("Character expansion: could not build the code cave for rva=0x%08X; no constants patched",
+                                static_cast<unsigned>(site.rva));
+            return false;
+        }
+        regions.emplace_back(site.rva, std::move(replacement));
+    }
+
     bool ok = true;
     for (const ConstantPatch& patch : set.constants) {
+        if (NeedsCave(patch)) continue;
         const std::uint32_t value = patch.value & Mask(patch.width);
         switch (patch.width) {
         case 1: ok = Core::Memory::WriteU8(patch.rva, static_cast<int>(value)) && ok; break;
@@ -100,8 +175,16 @@ bool ApplyVerified(const PatchSet& set) {
         }
         g_WrittenConstants[patch.rva] = value;
     }
+    for (const auto& [rva, replacement] : regions) {
+        ok = Core::Memory::WriteBytes(rva, replacement) && ok;
+        g_WrittenRegions[rva] = replacement;
+    }
     for (const BytePatch& patch : set.bytes) {
         ok = Core::Memory::WriteBytes(patch.rva, patch.replacement) && ok;
+    }
+    if (!regions.empty()) {
+        Core::Logger::Info("Character expansion: %u character-range checks widened to 32-bit immediates",
+                           static_cast<unsigned>(regions.size()));
     }
     return ok;
 }
@@ -399,7 +482,9 @@ bool PatchSaveAndRosterConstants() {
     // With a custom record size the loop step and this bound move to a code cave
     // (CharacterStridePatch), so the instruction is left alone here.
     if (!customRecord) patch(0x12ee34, 4, 0x821, keybindsOffset + 1);
-    patch(0x12f26e, 1, 0x2a, saveSlotCount);
+    // With a custom record size the default-save clear loop (add esi,stride ; cmp di,count)
+    // moves to a stride cave that carries the count itself.
+    if (!customRecord) patch(0x12f26e, 1, 0x2a, saveSlotCount);
 
     // Lobby character table and classic/fresh/workshop boundaries.
     patch(0x83110, 1, 0x49, pastLastNetworkId);
@@ -487,6 +572,7 @@ bool PatchSaveAndRosterConstants() {
     stride.stride = static_cast<std::uint32_t>(registry.RecordSize());
     stride.sanitizeEnd = static_cast<std::uint32_t>(registry.RecordsEnd() + 1);
     stride.firstWorkshopIndex = static_cast<std::uint32_t>(registry.FreshBaseCount());
+    stride.recordCount = static_cast<std::uint32_t>(saveSlotCount);
     ok = ok && StridePatch::Apply(stride);
     Core::Logger::Info("PatchSaveAndRosterConstants result=%d", ok ? 1 : 0);
     return ok;
