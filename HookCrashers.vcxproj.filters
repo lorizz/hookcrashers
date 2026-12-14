@@ -29,6 +29,9 @@
     <ClCompile Include="src\Characters\CharacterExpansion.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\Characters\ImmediateWidening.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\Characters\CharacterRegistry.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -101,6 +104,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Characters\CharacterApi.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Characters\ImmediateWidening.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\Characters\CharacterExpansion.h">
