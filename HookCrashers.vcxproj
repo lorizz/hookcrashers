@@ -140,6 +140,7 @@
     <ClCompile Include="src\Characters\CharacterApi.cpp" />
     <ClCompile Include="src\Characters\CurrentCharacterData.cpp" />
     <ClCompile Include="src\Characters\CharacterExpansion.cpp" />
+    <ClCompile Include="src\Characters\ImmediateWidening.cpp" />
     <ClCompile Include="src\Characters\CharacterRegistry.cpp" />
     <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\Config.cpp" />
@@ -175,6 +176,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Characters\CharacterApi.h" />
+    <ClInclude Include="src\Characters\ImmediateWidening.h" />
     <ClInclude Include="src\Characters\CurrentCharacterData.h" />
     <ClInclude Include="sdk\include\CurrentCharacterData.h" />
     <ClInclude Include="src\Characters\CharacterExpansion.h" />

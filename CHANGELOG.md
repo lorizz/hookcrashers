@@ -5,6 +5,12 @@ All notable changes to HookCrashers. Stable releases are listed as
 the testing channel. The workflow uses the section matching `VERSION` as the
 release notes.
 
+## 5.3.2 - 2026-12-14
+
+### Fixed
+
+- **More than 54 addon characters:** with 55 addons or more the game threw an exception (in the lobby and character select). About 50 of the character-range checks the expansion patches are encoded with an 8-bit signed immediate (`cmp esi,0x49`, `lea eax,[esi-0x20]`, ...), which holds at most 127, and the last network character id is 73 + addons. A check whose new value does not fit now moves to a code cave with a 32-bit immediate (the instructions after it are relocated, short branches become 32-bit ones); up to 54 addons nothing changes. See `src/Characters/ImmediateWidening.h`.
+
 ## 5.3.1 - 2026-12-02
 
 ### Changed
