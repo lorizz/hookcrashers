@@ -4,6 +4,7 @@
 #include "Edit/FrameOps.h"
 #include "Edit/MovieOps.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -142,18 +143,30 @@ DisplayList ArtOf(Movie& movie, const DisplayList& list) {
 namespace {
 
 // The art for one frame: frame `fallback` of the sprite (the base
-// character), with its drawing replaced by `symbol` when the library has it.
-bool Content(Movie& movie, Importer& importer, const Addon& addon, const std::string& symbol, std::uint16_t sprite,
-             int fallback, DisplayList& out, std::string& error) {
+// character), with its drawing replaced by the first of `symbols` the library
+// has. `found` (optional) tells whether one was.
+bool Content(Movie& movie, Importer& importer, const Addon& addon, const std::vector<std::string>& symbols,
+             std::uint16_t sprite, int fallback, DisplayList& out, std::string& error, bool* found = nullptr) {
     out.clear();
+    if (found) *found = false;
     if (fallback >= 1 && fallback <= movie.FrameCount(sprite) &&
         !Edit::DisplayListAt(movie, sprite, fallback, out, error)) {
         return false;
     }
-    const int id = symbol.empty() ? 0 : importer.Get(addon, symbol, error);
-    if (id < 0) return false;
-    if (id > 0) out = ReplaceArt(movie, out, static_cast<std::uint16_t>(id));
+    for (const std::string& symbol : symbols) {
+        const int id = symbol.empty() ? 0 : importer.Get(addon, symbol, error);
+        if (id < 0) return false;
+        if (id == 0) continue;
+        out = ReplaceArt(movie, out, static_cast<std::uint16_t>(id));
+        if (found) *found = true;
+        break;
+    }
     return true;
+}
+
+bool Content(Movie& movie, Importer& importer, const Addon& addon, const std::string& symbol, std::uint16_t sprite,
+             int fallback, DisplayList& out, std::string& error) {
+    return Content(movie, importer, addon, std::vector<std::string> {symbol}, sprite, fallback, out, error);
 }
 
 int FieldFrame(const PartFrames& frames, char field) {
@@ -257,21 +270,46 @@ std::string PartSymbol(const PartSprite& part, bool fresh) {
     return name;
 }
 
-bool PatchPlayer(Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error) {
+std::vector<std::string> PartSymbols(const std::vector<PartSprite>& parts, const PartSprite& part, bool fresh) {
+    std::vector<std::string> names;
+    if (fresh && !part.skinSlot) {
+        // The only part of its field without a skin slot gets a name that does not
+        // depend on sprite ids (they differ between game versions).
+        const auto sameField = std::count_if(parts.begin(), parts.end(), [&part](const PartSprite& other) {
+            return !other.skinSlot && other.field == part.field;
+        });
+        if (sameField == 1) {
+            names.push_back(part.field == 'h' ? "new_helmet" : part.field == 's' ? "new_shield" : "new_belt");
+        }
+    }
+    names.push_back(PartSymbol(part, fresh));
+    return names;
+}
+
+bool PatchPlayer(Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error,
+                 std::vector<PartReport>* report) {
     const std::vector<PartSprite> parts = FindPartSprites(movie);
     if (parts.empty()) return error = "no body part sprites", false;
     Importer importer(movie);
+    if (report) report->assign(addons.size(), PartReport {});
     for (const PartSprite& part : parts) {
         if (movie.FrameCount(part.id) >= kAddonPartFrame) {
             error = "part sprite " + std::to_string(part.id) + " already has frame " + std::to_string(kAddonPartFrame);
             return false;
         }
+        const std::vector<std::string> symbols = PartSymbols(parts, part, fresh);
         std::map<int, DisplayList> frames;
         for (std::size_t k = 0; k < addons.size(); ++k) {
             const int fallback = FieldFrame(VanillaPartFrames(addons[k].base), part.field);
-            if (!Content(movie, importer, addons[k], PartSymbol(part, fresh), part.id, fallback,
-                         frames[kAddonPartFrame + static_cast<int>(k)], error)) {
+            bool found = false;
+            if (!Content(movie, importer, addons[k], symbols, part.id, fallback,
+                         frames[kAddonPartFrame + static_cast<int>(k)], error, &found)) {
                 return false;
+            }
+            if (report) {
+                ++(*report)[k].parts;
+                if (found) ++(*report)[k].found;
+                else (*report)[k].missing.push_back(symbols.front());
             }
         }
         if (!Edit::WriteFrames(movie, part.id, frames, error)) return false;

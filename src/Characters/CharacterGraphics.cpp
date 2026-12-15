@@ -58,6 +58,24 @@ void Register(const char* movie, std::function<bool(SWF::Edit::Movie&, std::stri
     SWF::MoviePatches::RegisterBuiltin(movie, "HookCrashers (addon character graphics)", std::move(edit));
 }
 
+// Body parts with each addon's art: says which parts character.swf draws and
+// which ones fall back to the base character.
+bool PatchPlayerAndLog(SWF::Edit::Movie& movie, bool fresh, std::string& error) {
+    std::vector<CS::PartReport> report;
+    if (!CS::PatchPlayer(movie, fresh, g_addons, error, &report)) return false;
+    const char* movieName = fresh ? "player_new" : "player";
+    for (std::size_t k = 0; k < g_addons.size() && k < report.size(); ++k) {
+        const CS::Addon& addon = g_addons[k];
+        if (!fresh && addon.classicIndex < 0) continue; // Fresh-only addon: no Classic art expected
+        std::string missing;
+        for (const std::string& name : report[k].missing) missing += (missing.empty() ? "" : " ") + name;
+        Core::Logger::Info("Character '%s' %s: %d/%d body parts from character.swf%s%s", addon.name.c_str(), movieName,
+                           report[k].found, report[k].parts, missing.empty() ? "" : "; base character art for: ",
+                           missing.c_str());
+    }
+    return true;
+}
+
 } // namespace
 
 void Install() {
@@ -95,10 +113,10 @@ void Install() {
         return CS::PatchMain(movie, g_addons, firstAddonId, firstWorkshopId, error);
     });
     Register("player", [](SWF::Edit::Movie& movie, std::string& error) {
-        return CS::PatchPlayer(movie, false, g_addons, error);
+        return PatchPlayerAndLog(movie, false, error);
     });
     Register("player_new", [](SWF::Edit::Movie& movie, std::string& error) {
-        return CS::PatchPlayer(movie, true, g_addons, error);
+        return PatchPlayerAndLog(movie, true, error);
     });
     Register("map", [](SWF::Edit::Movie& movie, std::string& error) {
         return CS::PatchMapPortraits(movie, false, g_addons, error);

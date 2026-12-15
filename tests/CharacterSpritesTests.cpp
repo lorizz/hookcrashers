@@ -131,6 +131,20 @@ void TestPartFrames() {
     Check(CS::VanillaPartFrames(10).helmet == 11, "p + 1");
 }
 
+void TestPartSymbols() {
+    const std::vector<CS::PartSprite> parts = {{204, 'h', 1}, {2135, 'h', 0}, {162, 'e', 0}, {157, 'e', 6},
+                                               {61, 's', 12}, {70, 'e', 0}, {71, 'e', 0}};
+    using Names = std::vector<std::string>;
+    Check((CS::PartSymbols(parts, parts[0], true) == Names {"new_slot01"}), "slot name");
+    Check((CS::PartSymbols(parts, parts[1], true) == Names {"new_helmet", "new_2135"}), "helmet without slot");
+    Check((CS::PartSymbols(parts, parts[4], true) == Names {"new_slot12"}), "shield slot");
+    // Two emblem parts without a slot: no role name, the ids decide.
+    Check((CS::PartSymbols(parts, parts[2], true) == Names {"new_162"}), "ambiguous belt keeps the id");
+    const std::vector<CS::PartSprite> one = {{2135, 'h', 0}, {162, 'e', 0}};
+    Check((CS::PartSymbols(one, one[1], true) == Names {"new_belt", "new_162"}), "belt without slot");
+    Check((CS::PartSymbols(one, one[1], false) == Names {"old_162"}), "classic by id");
+}
+
 void TestGame(const std::string& dir) {
     const Library library = MakeLibrary({"new_slot01", "new_slot10", "old_76", "hud_classic", "hud_fresh",
                                          "portrait_classic", "portrait_fresh"});
@@ -273,6 +287,7 @@ void TestGame(const std::string& dir) {
 int main() {
     TestFrameOps();
     TestPartFrames();
+    TestPartSymbols();
     if (const char* dir = std::getenv("HC_TEST_SWF_DIR")) TestGame(dir);
     std::printf("PASS %d\n", g_checks);
     return 0;

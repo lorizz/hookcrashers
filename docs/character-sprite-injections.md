@@ -144,8 +144,12 @@ manca usa il frame del personaggio `base`):
 | `menu_classic` / `menu_fresh` | menu #357, ritratto della scheda giocatore (`stats`) |
 | `menu_icon` | menu #47, icona sopra la scheda in Fresh (`pbp_charicons_stats`) |
 | `new_slot01` … `new_slot39` | player_new, slot skin 1–39 (sezione 2) |
-| `new_2023`, `new_132` (`new_<sprite id>`) | player_new, parti senza slot skin (elmo #2023, cintura #132) |
+| `new_helmet`, `new_belt` | player_new, le due parti senza slot skin (elmo e cintura). Il nome non dipende dagli id degli sprite, che cambiano tra versioni del gioco; `new_<sprite id>` funziona ancora come alternativa |
 | `old_<id>` (es. `old_76`, `old_968`, `old_138`, `old_102`) | player classic, per sprite id vanilla (sezione 3) |
+
+Per ogni addon il log dice quante parti del corpo vengono da `character.swf` e
+quali usano la grafica del personaggio `base`
+(`Character 'x' player_new: 39/41 body parts from character.swf; base character art for: ...`).
 
 Il loader, per ogni movie che si carica, fa `Import` dal solo
 `character.swf` degli export che servono a quel movie (player_new prende solo

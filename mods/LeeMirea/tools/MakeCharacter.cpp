@@ -419,8 +419,9 @@ int main(int argc, char** argv) {
     for (const bool fresh : {true, false}) {
         Source source;
         if (!Load(dir + (fresh ? "/movie_player_new.cok6.swf" : "/movie_player.cok6.swf"), source)) return 1;
-        for (const CS::PartSprite& part : CS::FindPartSprites(source.movie)) {
-            if (!Take(out, source, part.id, FieldFrame(part), CS::PartSymbol(part, fresh))) return 1;
+        const std::vector<CS::PartSprite> parts = CS::FindPartSprites(source.movie);
+        for (const CS::PartSprite& part : parts) {
+            if (!Take(out, source, part.id, FieldFrame(part), CS::PartSymbols(parts, part, fresh).front())) return 1;
         }
     }
     {

@@ -54,11 +54,25 @@ struct PartSprite {
     int skinSlot = 0;  // AttachSkinGraphic slot (player_new), 0 if none
 };
 std::vector<PartSprite> FindPartSprites(Edit::Movie& movie);
-// Export name of a part's art in character.swf.
+// Export name of a part's art in character.swf by sprite id: old_<id>,
+// new_slotNN, new_<id> (player_new parts without a skin slot).
 std::string PartSymbol(const PartSprite& part, bool fresh);
+// Names the loader accepts for a part, preferred first: in player_new the only
+// part of its field without a skin slot is also new_helmet / new_shield /
+// new_belt, which does not change with the game's sprite ids.
+std::vector<std::string> PartSymbols(const std::vector<PartSprite>& parts, const PartSprite& part, bool fresh);
 
-// player / player_new: frame kAddonPartFrame + k of every part.
-bool PatchPlayer(Edit::Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error);
+// What PatchPlayer found in one addon's character.swf.
+struct PartReport {
+    int parts = 0;                     // body part sprites in the movie
+    int found = 0;                     // drawn from character.swf
+    std::vector<std::string> missing;  // preferred names of the others (base character's art)
+};
+
+// player / player_new: frame kAddonPartFrame + k of every part. `report`, if
+// given, gets one entry per addon.
+bool PatchPlayer(Edit::Movie& movie, bool fresh, const std::vector<Addon>& addons, std::string& error,
+                 std::vector<PartReport>* report = nullptr);
 
 // main: addons use frames kAddonPartFrame + k, workshop characters (shifted
 // by the addons) keep their vanilla frames; HUD portraits and colors.
