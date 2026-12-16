@@ -166,6 +166,7 @@
     <ClCompile Include="src\SWF\Edit\SwfMovie.cpp" />
     <ClCompile Include="src\SWF\Edit\SwfImport.cpp" />
     <ClCompile Include="src\SWF\Edit\FrameOps.cpp" />
+    <ClCompile Include="src\SWF\Edit\ShapeColors.cpp" />
     <ClCompile Include="src\SWF\CharacterSprites.cpp" />
     <ClCompile Include="src\Characters\CharacterGraphics.cpp" />
     <ClCompile Include="src\SWF\Edit\SwfRefs.cpp" />
@@ -223,6 +224,7 @@
     <ClInclude Include="src\SWF\Edit\SwfMovie.h" />
     <ClInclude Include="src\SWF\Edit\SwfImport.h" />
     <ClInclude Include="src\SWF\Edit\FrameOps.h" />
+    <ClInclude Include="src\SWF\Edit\ShapeColors.h" />
     <ClInclude Include="src\SWF\CharacterSprites.h" />
     <ClInclude Include="src\Characters\CharacterGraphics.h" />
     <ClInclude Include="src\SWF\Edit\SwfRefs.h" />

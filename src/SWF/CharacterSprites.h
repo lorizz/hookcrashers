@@ -8,6 +8,7 @@
 // the frame of the addon's base character.
 // Platform independent and unit tested.
 #include "Edit/FrameOps.h"
+#include "Edit/ShapeColors.h"
 #include "Edit/SwfImport.h"
 #include "Edit/SwfMovie.h"
 
@@ -68,6 +69,10 @@ struct PartReport {
     int found = 0;                     // drawn from character.swf
     std::vector<std::string> missing;  // preferred names of the others (base character's art)
 };
+
+// Places recolored copies of the characters of `list`: the art's main color
+// becomes `color` (Edit::HueMap); greys, whites, blacks and other hues stay.
+bool RecolorDisplayList(Edit::Movie& movie, Edit::DisplayList& list, Edit::Rgb color, std::string& error);
 
 // player / player_new: frame kAddonPartFrame + k of every part. `report`, if
 // given, gets one entry per addon.

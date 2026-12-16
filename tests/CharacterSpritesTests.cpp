@@ -4,6 +4,7 @@
 #include "SWF/SaveSlotButtonAsset.h"
 #include "SWF/Edit/FrameOps.h"
 #include "SWF/Edit/MovieOps.h"
+#include "SWF/Edit/ShapeColors.h"
 #include "SWF/Edit/SwfRefs.h"
 
 #include <cstdio>
@@ -284,10 +285,46 @@ void TestGame(const std::string& dir) {
 
 } // namespace
 
+// Colors of the first style table and of a style-change record's new styles
+// (after an edge), and the hue map that turns the main color into another.
+void TestShapeColors() {
+    using HookCrashers::SWF::Edit::Rgb;
+    Tag shape;
+    shape.code = 22; // DefineShape2
+    shape.payload = {1, 0, 0x08, 0x00,                // id, empty rect
+                     1, 0x00, 0x2B, 0x69, 0x1C, 0,   // fill: solid green; no lines
+                     0x11,                           // 1 fill bit, 1 line bit
+                     0xC2, 0xA8, 0x00,               // straight edge, style change with new styles
+                     1, 0x00, 0xFF, 0x00, 0x00, 0,   // fill: solid red; no lines
+                     0x00, 0x00};                    // bits, end of shape
+    std::vector<Rgb> colors;
+    Check(HookCrashers::SWF::Edit::EditShapeColors(shape, [&colors](Rgb& c) { colors.push_back(c); }),
+          "shape colors read");
+    Check(colors.size() == 2 && colors[0].g == 0x69 && colors[1].r == 0xFF, "both style tables read");
+
+    const HookCrashers::SWF::Edit::HueMap exact({{0x2B, 0x69, 0x1C}}, {0x70, 0x2F, 0x78});
+    Rgb main {0x2B, 0x69, 0x1C};
+    exact.Apply(main);
+    Check(main.r == 0x70 && main.g == 0x2F && main.b == 0x78, "the main color becomes the target");
+    const HookCrashers::SWF::Edit::HueMap map({{0x2B, 0x69, 0x1C}, {0x4F, 0xBC, 0x32}, {0x3A, 0x23, 0x23}},
+                                              {0x70, 0x2F, 0x78});
+    Check(map.Valid(), "hue map built");
+    HookCrashers::SWF::Edit::EditShapeColors(shape, [&map](Rgb& c) { map.Apply(c); });
+    Check(shape.payload[6] > shape.payload[7] + 0x20 && shape.payload[8] > shape.payload[7] + 0x20,
+          "main green becomes purple");
+    Check(shape.payload[16] == 0xFF && shape.payload[17] == 0 && shape.payload[18] == 0, "other hues stay");
+    Rgb grey {0x80, 0x80, 0x80}, outline {0x3A, 0x23, 0x23};
+    map.Apply(grey);
+    map.Apply(outline);
+    Check(grey.r == 0x80 && grey.g == 0x80 && outline.r == 0x3A, "greys and dark outlines stay");
+    Check(!HookCrashers::SWF::Edit::HueMap({{0x80, 0x80, 0x80}}, {0x70, 0x2F, 0x78}).Valid(), "no main color in greys");
+}
+
 int main() {
     TestFrameOps();
     TestPartFrames();
     TestPartSymbols();
+    TestShapeColors();
     if (const char* dir = std::getenv("HC_TEST_SWF_DIR")) TestGame(dir);
     std::printf("PASS %d\n", g_checks);
     return 0;

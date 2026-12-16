@@ -3,12 +3,15 @@
 #include "Edit/As2Code.h"
 #include "Edit/FrameOps.h"
 #include "Edit/MovieOps.h"
+#include "Edit/ShapeColors.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <regex>
+#include <set>
 
 namespace HookCrashers::SWF::CharacterSprites {
 namespace {
@@ -169,6 +172,97 @@ bool Content(Movie& movie, Importer& importer, const Addon& addon, const std::st
     return Content(movie, importer, addon, std::vector<std::string> {symbol}, sprite, fallback, out, error);
 }
 
+// Copies of the characters a display list uses, with the art's main color
+// turned into `color` (shapes recolored, sprites copied with their children;
+// other characters are shared). The list then places the copies.
+class Recolorer {
+public:
+    Recolorer(Movie& movie, Edit::Rgb color) : m_movie(movie), m_color(color) {}
+
+    bool Apply(DisplayList& list, std::string& error) {
+        std::vector<Edit::Rgb> samples;
+        std::set<std::uint16_t> seen;
+        for (const auto& entry : list) {
+            Edit::Placement p;
+            // Clipping masks are not drawn.
+            if (Edit::ParsePlacement(entry.second, p) && p.characterId && !(p.flags & kClipFlag))
+                Collect(p.characterId, samples, seen);
+        }
+        m_map = std::make_unique<Edit::HueMap>(samples, m_color);
+        if (!m_map->Valid()) return true; // nothing colored to change
+        for (auto& entry : list) {
+            Edit::Placement p;
+            if (!Edit::ParsePlacement(entry.second, p) || !p.characterId) continue;
+            const std::uint16_t copy = Copy(p.characterId);
+            if (!copy || !Edit::SetPlacementCharacter(entry.second, copy)) {
+                error = "cannot recolor character " + std::to_string(p.characterId);
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    static std::uint16_t PlacedId(const Tag& child) {
+        if (child.code == Edit::TagPlaceObject2 && child.payload.size() >= 5 && (child.payload[0] & 0x02))
+            return static_cast<std::uint16_t>(child.payload[3] | (child.payload[4] << 8));
+        if (child.code == kPlaceObject3 && child.payload.size() >= 6 && (child.payload[0] & 0x02) &&
+            !(child.payload[1] & 0x18)) // no class name before the id
+            return static_cast<std::uint16_t>(child.payload[4] | (child.payload[5] << 8));
+        return 0;
+    }
+
+    void Collect(std::uint16_t id, std::vector<Edit::Rgb>& samples, std::set<std::uint16_t>& seen) {
+        if (!seen.insert(id).second) return;
+        Tag* tag = m_movie.FindDefinition(id);
+        if (!tag) return;
+        if (Edit::IsShapeTag(*tag)) {
+            Tag copy = *tag;
+            Edit::EditShapeColors(copy, [&samples](Edit::Rgb& c) { samples.push_back(c); });
+        } else if (tag->code == Edit::TagDefineSprite) {
+            for (const Tag& child : tag->children) {
+                const std::uint16_t placed = PlacedId(child);
+                if (placed && !(child.payload[0] & kClipFlag)) Collect(placed, samples, seen);
+            }
+        }
+    }
+
+    // Id of the recolored copy of `id` (`id` itself for characters with no colors to change).
+    std::uint16_t Copy(std::uint16_t id) {
+        const auto done = m_copies.find(id);
+        if (done != m_copies.end()) return done->second;
+        Tag* found = m_movie.FindDefinition(id);
+        if (!found || (!Edit::IsShapeTag(*found) && found->code != Edit::TagDefineSprite)) return m_copies[id] = id;
+        Tag copy = *found;
+        if (Edit::IsShapeTag(copy)) {
+            if (!Edit::EditShapeColors(copy, [this](Edit::Rgb& c) { m_map->Apply(c); })) return m_copies[id] = id;
+        } else {
+            for (Tag& child : copy.children) {
+                const std::uint16_t placed = PlacedId(child);
+                if (!placed) continue;
+                const std::uint16_t newChild = Copy(placed);
+                if (!newChild) return 0;
+                const std::size_t at = child.code == Edit::TagPlaceObject2 ? 3 : 4;
+                child.payload[at] = static_cast<std::uint8_t>(newChild);
+                child.payload[at + 1] = static_cast<std::uint8_t>(newChild >> 8);
+            }
+        }
+        const std::uint16_t newId = m_movie.AllocateId();
+        if (!newId) return 0;
+        copy.payload[0] = static_cast<std::uint8_t>(newId);
+        copy.payload[1] = static_cast<std::uint8_t>(newId >> 8);
+        if (!m_movie.AddDefinition(std::move(copy))) return 0;
+        return m_copies[id] = newId;
+    }
+
+    static constexpr std::uint16_t kPlaceObject3 = 70;
+    static constexpr std::uint8_t kClipFlag = 0x40;
+    Movie& m_movie;
+    Edit::Rgb m_color;
+    std::unique_ptr<Edit::HueMap> m_map;
+    std::map<std::uint16_t, std::uint16_t> m_copies;
+};
+
 int FieldFrame(const PartFrames& frames, char field) {
     return field == 'h' ? frames.helmet : field == 's' ? frames.shield : frames.emblem;
 }
@@ -194,6 +288,11 @@ std::string ColorCode(const char* array, int id, std::uint32_t rgb) {
 }
 
 } // namespace
+
+bool RecolorDisplayList(Movie& movie, DisplayList& list, Edit::Rgb color, std::string& error) {
+    Recolorer recolor(movie, color);
+    return recolor.Apply(list, error);
+}
 
 PartFrames VanillaPartFrames(int p) {
     PartFrames f;
@@ -373,13 +472,23 @@ bool PatchMain(Movie& movie, const std::vector<Addon>& addons, int firstAddonId,
     // HUD backgrounds (picbg, then itembg): frame helmet.
     const std::vector<std::uint16_t> backgrounds = SpritesWithLabel(movie, "fixme_painter");
     if (backgrounds.size() != 2) return error = "HUD background sprites not found", false;
+    // Without its own art an addon with a color gets the base character's,
+    // recolored to that color.
     const char* symbols[2] = {"hud_bg", "hud_itembg"};
     for (int b = 0; b < 2; ++b) {
         std::map<int, DisplayList> frames;
         for (int k = 0; k < count; ++k) {
-            if (!Content(movie, importer, addons[k], symbols[b], backgrounds[b],
-                         VanillaPartFrames(addons[k].base).helmet, frames[kAddonPartFrame + k], error)) {
+            DisplayList& frame = frames[kAddonPartFrame + k];
+            bool found = false;
+            if (!Content(movie, importer, addons[k], std::vector<std::string> {symbols[b]}, backgrounds[b],
+                         VanillaPartFrames(addons[k].base).helmet, frame, error, &found)) {
                 return false;
+            }
+            if (!found && addons[k].hasColor) {
+                const Edit::Rgb color {static_cast<std::uint8_t>(addons[k].color >> 16),
+                                       static_cast<std::uint8_t>(addons[k].color >> 8),
+                                       static_cast<std::uint8_t>(addons[k].color)};
+                if (!RecolorDisplayList(movie, frame, color, error)) return false;
             }
         }
         if (!Edit::WriteFrames(movie, backgrounds[b], frames, error)) return false;
