@@ -118,11 +118,13 @@ void Install() {
     Register("player_new", [](SWF::Edit::Movie& movie, std::string& error) {
         return PatchPlayerAndLog(movie, true, error);
     });
-    Register("map", [](SWF::Edit::Movie& movie, std::string& error) {
-        return CS::PatchMapPortraits(movie, false, g_addons, error);
+    Register("map", [firstAddonId](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchMapPortraits(movie, false, g_addons, error) &&
+               CS::PatchStatColors(movie, g_addons, firstAddonId, error);
     });
-    Register("map_new", [](SWF::Edit::Movie& movie, std::string& error) {
-        return CS::PatchMapPortraits(movie, true, g_addons, error);
+    Register("map_new", [firstAddonId](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchMapPortraits(movie, true, g_addons, error) &&
+               CS::PatchStatColors(movie, g_addons, firstAddonId, error);
     });
     Register("lobby", [](SWF::Edit::Movie& movie, std::string& error) {
         return CS::PatchLobbyPortraits(movie, g_addons, error);

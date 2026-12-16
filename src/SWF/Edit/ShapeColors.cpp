@@ -204,7 +204,7 @@ double HueDistance(double a, double b) {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kMinSaturation = 0.25;
-constexpr double kHueRange = 45;
+constexpr double kHueRange = 15;
 // Dark outlines are not the main color.
 constexpr double kMinMainValue = 0.3;
 

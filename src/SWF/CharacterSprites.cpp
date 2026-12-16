@@ -496,6 +496,48 @@ bool PatchMain(Movie& movie, const std::vector<Addon>& addons, int firstAddonId,
     return true;
 }
 
+bool PatchStatColors(Movie& movie, const std::vector<Addon>& addons, int firstAddonId, std::string& error) {
+    int last = 0;
+    for (int k = 0; k < static_cast<int>(addons.size()); ++k)
+        if (addons[k].hasColor) last = firstAddonId + k;
+    if (!last) return true;
+    // The stat screen's pips and highlight: an instance "color" that shows
+    // frame p_type (1-4: the four knights; 5, grey, for everyone else).
+    constexpr int kGrey = 5, kRed = 2;
+    std::set<std::uint16_t> found;
+    for (const Tag& tag : movie.tags) {
+        if (tag.code != Edit::TagDefineSprite) continue;
+        for (const Tag& child : tag.children) {
+            Edit::Placement placement;
+            if (child.code == Edit::TagPlaceObject2 && Edit::ParsePlacement(child.payload, placement) &&
+                placement.name == "color" && placement.characterId &&
+                movie.FrameCount(placement.characterId) == kGrey) {
+                found.insert(placement.characterId);
+            }
+        }
+    }
+    if (found.size() != 1) return error = "stat screen color sprite not found", false;
+    const std::uint16_t sprite = *found.begin();
+    DisplayList grey, red;
+    if (!Edit::DisplayListAt(movie, sprite, kGrey, grey, error) || !Edit::DisplayListAt(movie, sprite, kRed, red, error))
+        return false;
+    std::map<int, DisplayList> frames;
+    for (int id = kGrey + 1; id <= last; ++id) {
+        const int k = id - firstAddonId;
+        if (k < 0 || !addons[k].hasColor) {
+            frames[id] = grey;
+            continue;
+        }
+        DisplayList list = red;
+        const Edit::Rgb color {static_cast<std::uint8_t>(addons[k].color >> 16),
+                               static_cast<std::uint8_t>(addons[k].color >> 8),
+                               static_cast<std::uint8_t>(addons[k].color)};
+        if (!RecolorDisplayList(movie, list, color, error)) return false;
+        frames[id] = std::move(list);
+    }
+    return Edit::WriteFrames(movie, sprite, frames, error);
+}
+
 // map_classic / map_fresh, else the select portrait's symbol.
 std::string MapSymbol(const Addon& addon, bool fresh) {
     const char* own = fresh ? "map_fresh" : "map_classic";

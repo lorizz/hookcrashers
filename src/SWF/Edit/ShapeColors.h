@@ -22,7 +22,7 @@ bool EditShapeColors(Tag& shape, const std::function<void(Rgb&)>& edit);
 bool IsShapeTag(const Tag& tag);
 
 // Maps the art's own main color to `target`: colors with the main color's hue
-// (within 45 degrees, saturation 25% or more) get the target hue, and their
+// (within 15 degrees, saturation 25% or more) get the target hue, and their
 // saturation and brightness scaled so the main color becomes `target`. Greys,
 // whites, blacks and other hues stay.
 class HueMap {
