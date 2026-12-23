@@ -23,6 +23,10 @@ void ReportGrowth(GrowthResult result, std::uint32_t requested, std::uint32_t ca
         Logger::Error("Game pool growth failed: reason=%u request=%u capacityMiB=%u budgetMiB=%u gle=%lu",
                       static_cast<unsigned>(result), requested, capacity >> 20, budget >> 20,
                       result == GrowthResult::ReserveFailed ? GetLastError() : 0);
+        if (result == GrowthResult::BudgetReached && (budget >> 20) < kMaxBudgetMiB) {
+            Logger::Error("The game needs more memory than game_pool_mib allows: raise it (up to %u) in '%s\\HookCrashers.yaml'",
+                          kMaxBudgetMiB, Logger::ModuleDirectory().c_str());
+        }
     }
 }
 Expansion g_Expansion(&g_Functions, ReportGrowth);
@@ -78,14 +82,15 @@ bool EnlistThreads(std::vector<HANDLE>& handles) {
 
 bool Install(std::uint32_t budgetMiB) {
     if (g_Installed) return true;
-    if (budgetMiB == 0 || budgetMiB == 576) {
+    if (budgetMiB == 0 || budgetMiB == kOriginalMiB) {
         Logger::Info("Game pool expansion disabled; retaining 576 MiB");
         return true;
     }
-    if (budgetMiB < 576 || budgetMiB > 1536 || !VerifiedNativeCode()) {
+    if (budgetMiB < kOriginalMiB || budgetMiB > kMaxBudgetMiB || !VerifiedNativeCode()) {
         Logger::Error("Game pool expansion refused: invalid budget or unsupported allocator instructions");
         return false;
     }
+    static_assert(kArenaCount * kArenaMiB >= kMaxBudgetMiB - kOriginalMiB, "not enough arenas for the largest budget");
     g_Expansion.Configure(budgetMiB * 1024u * 1024u);
     g_Functions.allocate = reinterpret_cast<AllocateFn>(Memory::Va(kAllocateRva));
     g_Functions.free = reinterpret_cast<FreeFn>(Memory::Va(kFreeRva));

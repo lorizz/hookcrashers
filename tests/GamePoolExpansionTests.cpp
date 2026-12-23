@@ -81,6 +81,8 @@ struct MainPool {
 };
 
 void* FailReserve(std::size_t) { return nullptr; }
+// Address space with no free range of a whole arena.
+void* FragmentedReserve(std::size_t size) { return size >= 64 * MiB ? nullptr : ReservePages(size); }
 
 #ifndef HC_POOL_HOOK_INTEGRATION
 int main(int argc, char** argv) {
@@ -170,6 +172,28 @@ int main(int argc, char** argv) {
         CHECK(expanded.Free(first) && expanded.Free(second));
         expanded.Reset(&main.pool);
         std::puts("PASS multiple arenas and aggregate budget enforcement");
+    }
+    {
+        MainPool main(functions);
+        Expansion expanded(&functions);
+        expanded.Configure(main.pool.capacity + 20 * 64 * MiB);
+        void* blocks[20];
+        for (auto& block : blocks) { block = expanded.Allocate(&main.pool, 40 * MiB, true); CHECK(block); }
+        CHECK(expanded.ArenaCount() == 20);
+        CHECK(!expanded.Allocate(&main.pool, 40 * MiB, true));
+        for (void* block : blocks) CHECK(expanded.Free(block));
+        expanded.Reset(&main.pool);
+        std::puts("PASS budgets that need more than 16 arenas");
+    }
+    {
+        MainPool main(functions);
+        Expansion expanded(&functions, nullptr, FragmentedReserve);
+        expanded.Configure(main.pool.capacity + 256 * MiB);
+        void* block = expanded.Allocate(&main.pool, 16 * MiB, true);
+        CHECK(block && expanded.ArenaCount() == 1 && expanded.ExtraBytes() < 17 * MiB);
+        CHECK(expanded.Free(block));
+        expanded.Reset(&main.pool);
+        std::puts("PASS smaller arena when no whole one fits");
     }
     std::puts("ALL OFFLINE NATIVE ALLOCATOR TESTS PASSED (no game process launched)");
     return 0;

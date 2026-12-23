@@ -1,5 +1,6 @@
 #include "Config.h"
 
+#include "GamePoolExpansion.h"
 #include "Logger.h"
 
 #include <windows.h>
@@ -93,12 +94,15 @@ void ApplyKeyValue(RuntimeConfig& config, const std::string& key, const std::str
         errno = 0;
         char* end = nullptr;
         const unsigned long parsed = std::strtoul(value.c_str(), &end, 10);
-        if (errno == 0 && end != value.c_str() && *end == '\0' &&
-            (parsed == 0 || (parsed >= 576 && parsed <= 1536))) {
+        const bool number = errno == 0 && end != value.c_str() && *end == '\0' && value[0] != '-';
+        if (number && parsed > GamePoolExpansion::kMaxBudgetMiB) {
+            config.gamePoolMiB = GamePoolExpansion::kMaxBudgetMiB;
+            Logger::Warn("game_pool_mib %lu is over the maximum; using %u", parsed, config.gamePoolMiB);
+        } else if (number && (parsed == 0 || parsed >= GamePoolExpansion::kOriginalMiB)) {
             config.gamePoolMiB = static_cast<unsigned int>(parsed);
         } else {
-            Logger::Warn("Invalid game_pool_mib '%s'; keeping %u (allowed: 0 or 576..1536)",
-                         value.c_str(), config.gamePoolMiB);
+            Logger::Warn("Invalid game_pool_mib '%s'; keeping %u (allowed: 0 or %u..%u)", value.c_str(),
+                         config.gamePoolMiB, GamePoolExpansion::kOriginalMiB, GamePoolExpansion::kMaxBudgetMiB);
         }
     } else if (normalizedKey == "overlay_toggle_key" || normalizedKey == "overlaytogglekey") {
         if (normalizedValue == "home") config.overlayToggleKey = VK_HOME;
@@ -150,7 +154,7 @@ RuntimeConfig LoadOrCreate(const std::string& moduleDirectory) {
                  config.showExternalConsole ? 1 : 0,
                  config.enableOverlay ? 1 : 0,
                  config.overlayToggleKey);
-    Logger::Info("Config game pool budget: %u MiB", config.gamePoolMiB);
+    Logger::Info("Config game pool budget: %u MiB (from '%s')", config.gamePoolMiB, path.c_str());
     return config;
 }
 
