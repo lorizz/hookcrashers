@@ -573,6 +573,28 @@ bool PatchMapPortraits(Movie& movie, bool fresh, const std::vector<Addon>& addon
     return Edit::WriteFrames(movie, sprite, frames, error);
 }
 
+bool PatchClassicRoster(Movie& movie, const std::vector<int>& freshOnlyIds, std::string& error) {
+    // On the stack: whether the character r3 is unlocked.
+    std::string hide = "Push r3, 32\nEquals2\n";
+    for (const int id : freshOnlyIds) hide += "Push r3, " + std::to_string(id) + "\nEquals2\nOr\n";
+    hide += "Not\nPush 'g_bEnableNewGraphics', 1, 'GetFlashGlobal'\nCallFunction\nOr\nAnd\n";
+    // The character to start on may be a hidden one: start on the first listed.
+    const std::string start = "Push r2, 'char_index'\nGetMember\nPush 0\nEquals2\nNot\nIf hc_listed\n"
+                              "Push r2, 'char_index', 1\nSetMember\nhc_listed:\n";
+    const char* selectors[2][2] = {
+        {"f_LobbySelectingChar", "Push 2, 'IsCharacterUnlockedForPlayer'\nCallFunction"},
+        {"f_SelectingChar", "Push r3, r5, 2, r1, 'f_IsCharacterUnlocked'\nCallMethod"}};
+    for (const auto& selector : selectors) {
+        if (!Edit::InsertCode(movie, selector[0], selector[1], 0, 2, hide, error) ||
+            !Edit::InsertCode(movie, selector[0], "Push r2, 'targ_scroll', r2, 'cur_scroll', r2, 'char_index'", 0, 0, start,
+                              error)) {
+            error = std::string(selector[0]) + ": " + error;
+            return false;
+        }
+    }
+    return true;
+}
+
 bool PatchLobbyPortraits(Movie& movie, const std::vector<Addon>& addons, std::string& error) {
     const std::vector<std::uint16_t> found = SpritesWithLabel(movie, "customslots_1");
     if (found.size() != 1) return error = "lobby portrait sprite not found", false;
@@ -583,13 +605,17 @@ bool PatchLobbyPortraits(Movie& movie, const std::vector<Addon>& addons, std::st
         const Addon& addon = addons[k];
         // Fallbacks only where Cok6LoadHook had no portrait file (it then repeats
         // the last vanilla portrait); its frames are vanilla frames until 135.
-        if (addon.classicIndex >= 0) {
-            const int frame = 33 + addon.classicIndex + kClassicPortraitOffset;
+        // The frame follows the character id, which counts every addon. A Fresh
+        // only addon is not listed in Classic (PatchClassicRoster); its frame
+        // shows its Fresh art.
+        if (k < static_cast<std::size_t>(kMaxClassicPortraits)) {
+            const int frame = 33 + static_cast<int>(k) + kClassicPortraitOffset;
+            const char* art = addon.classicIndex >= 0 ? "portrait_classic" : "portrait_fresh";
             // With a portrait file the frame already shows it: only a symbol changes it.
-            const bool symbol = addon.library && addon.library->Find("portrait_classic");
+            const bool symbol = addon.library && addon.library->Find(art);
             if (symbol || !addon.legacyClassicPortrait) {
                 const int fallback = addon.legacyClassicPortrait ? frame : addon.base + kClassicPortraitOffset;
-                if (!Content(movie, importer, addon, "portrait_classic", sprite, fallback, frames[frame], error)) return false;
+                if (!Content(movie, importer, addon, art, sprite, fallback, frames[frame], error)) return false;
             }
         }
         const int frame = kFreshPortraitLastVanilla + 1 + static_cast<int>(k);
@@ -647,8 +673,8 @@ bool PatchMenu(Movie& movie, const std::vector<Addon>& addons, std::string& erro
                          content[static_cast<std::size_t>(k)], error)) {
                 return false;
             }
-            if (target.classicArt && addons[k].classicIndex >= 0 &&
-                !Content(movie, importer, addons[k], target.classicArt, sprite, addons[k].base, frames[33 + k], error)) {
+            if (target.classicArt &&
+                !Content(movie, importer, addons[k], addons[k].classicIndex >= 0 ? target.classicArt : target.freshArt, sprite, addons[k].base, frames[33 + k], error)) {
                 return false;
             }
         }

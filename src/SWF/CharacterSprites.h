@@ -28,6 +28,9 @@ constexpr int kHudFreshOffset = 100;
 constexpr int kClassicPortraitOffset = 3;
 constexpr int kFreshPortraitOffset = 103;
 constexpr int kFreshPortraitLastVanilla = 135;
+// Addon portraits that fit between the vanilla Classic ones and the Fresh
+// ones (frames 36 to 102; the frame after the last one removes the object).
+constexpr int kMaxClassicPortraits = 67;
 
 struct Addon {
     std::string name;
@@ -90,6 +93,11 @@ bool PatchMapPortraits(Edit::Movie& movie, bool fresh, const std::vector<Addon>&
 // map / map_new: the stat screen's pips and highlight get, for every addon
 // with a color, the red knight's recolored to that color (others: grey).
 bool PatchStatColors(Edit::Movie& movie, const std::vector<Addon>& addons, int firstAddonId, std::string& error);
+
+// lobby: the Classic selectors list every id up to the last addon. Painter Jr.
+// (id 32, Fresh only: he had an empty portrait) and the Fresh only addons are
+// listed only with the Fresh graphics on.
+bool PatchClassicRoster(Edit::Movie& movie, const std::vector<int>& freshOnlyIds, std::string& error);
 
 // lobby: art of the select portraits (the frames are added by Cok6LoadHook).
 bool PatchLobbyPortraits(Edit::Movie& movie, const std::vector<Addon>& addons, std::string& error);

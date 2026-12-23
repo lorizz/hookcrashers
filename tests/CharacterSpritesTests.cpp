@@ -79,6 +79,42 @@ std::uint16_t CharacterAt(Movie& movie, std::uint16_t sprite, int frame, std::ui
     return it != list.end() && ParsePlacement(it->second, p) ? p.characterId : 0;
 }
 
+Movie Reparse(Movie& movie);
+
+// A Fresh only addon before two Classic ones: every portrait must be at the
+// frame of its character id (id + 3), not one frame earlier.
+void TestLobbyPortraitOrder() {
+    const Bytes empty = EmptyMovie();
+    Movie movie;
+    std::string error;
+    Check(movie.Parse(empty.data(), empty.size(), error, 0), "parse");
+    const std::uint16_t vanilla = AddShape(movie, {Box(0, 0, 1, 1, 0xFF0000FF)});
+    const std::uint16_t sprite = movie.CreateSprite(179);
+    Placement p;
+    p.depth = 1;
+    p.characterId = vanilla;
+    Check(movie.AddPlacement(sprite, 1, p), "place");
+    Tag label;
+    label.code = 43;
+    for (const char c : std::string("customslots_1")) label.payload.push_back(static_cast<std::uint8_t>(c));
+    label.payload.push_back(0);
+    Tag* definition = movie.FindDefinition(sprite);
+    definition->children.insert(definition->children.begin(), label);
+
+    const Library art = MakeLibrary({"portrait_classic", "portrait_fresh"});
+    std::vector<CS::Addon> addons(3);
+    for (std::size_t k = 0; k < 3; ++k) addons[k].library = &art;
+    addons[1].classicIndex = 0;
+    addons[2].classicIndex = 1;
+    Check(CS::PatchLobbyPortraits(movie, addons, error), "lobby order: " + error);
+    const std::uint16_t freshOnly = CharacterAt(movie, sprite, 36, 1);
+    const std::uint16_t a = CharacterAt(movie, sprite, 37, 1), b = CharacterAt(movie, sprite, 38, 1);
+    Check(freshOnly && a && b, "no empty addon portrait");
+    Check(freshOnly == CharacterAt(movie, sprite, 136, 1), "Fresh only addon keeps its Fresh art");
+    Check(a != freshOnly && b != freshOnly, "Classic addons have their Classic art");
+    Check(CharacterAt(movie, sprite, 39, 1) == vanilla, "next frame untouched");
+}
+
 Movie Reparse(Movie& movie) {
     std::string error;
     Check(FinalizeDefinitions(movie, error), "finalize: " + error);
@@ -324,6 +360,7 @@ int main() {
     TestFrameOps();
     TestPartFrames();
     TestPartSymbols();
+    TestLobbyPortraitOrder();
     TestShapeColors();
     if (const char* dir = std::getenv("HC_TEST_SWF_DIR")) TestGame(dir);
     std::printf("PASS %d\n", g_checks);

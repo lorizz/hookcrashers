@@ -1,4 +1,5 @@
 #include "Cok6LoadHook.h"
+#include "CharacterSprites.h"
 #include "MoviePatches.h"
 #include "Edit/MovieOps.h"
 #include "Edit/SwfMovie.h"
@@ -721,28 +722,6 @@ void PatchClassicSelectionTags(std::uint8_t* tags,
     }
 }
 
-// Classic has 31 vanilla characters, Fresh 32 (Painter Jr., id 32, is Fresh
-// only). With addons the Classic selectors scan past 31, and f_IsCharacterUnlocked
-// only reads the save's unlock bit up to num_characters_legacy: an unlocked
-// Painter Jr. was listed in Classic with an empty portrait. Both selectors now
-// skip id 32 unless g_bEnableNewGraphics.
-constexpr const char* kSkipPainterJrInClassic = R"(
-Push r3, 32
-Equals2
-Not
-Push 'g_bEnableNewGraphics', 1, 'GetFlashGlobal'
-CallFunction
-Or
-And
-)";
-
-bool SkipPainterJrInClassic(Edit::Movie& movie, std::string& error) {
-    return Edit::InsertCode(movie, "f_LobbySelectingChar", "Push 2, 'IsCharacterUnlockedForPlayer'\nCallFunction", 0, 2,
-                            kSkipPainterJrInClassic, error) &&
-           Edit::InsertCode(movie, "f_SelectingChar", "Push r3, r5, 2, r1, 'f_IsCharacterUnlocked'\nCallMethod", 0, 2,
-                            kSkipPainterJrInClassic, error);
-}
-
 bool TryPatchLobbyClassicSelectionLimit(SWFScene* scene, const std::string& swfPath,
                                        OwnedPatchedBuffers& stagedBuffers) {
     const int scanCount = Characters::Registry::Instance().ClassicVisibleCount();
@@ -768,7 +747,15 @@ bool TryPatchLobbyClassicSelectionLimit(SWFScene* scene, const std::string& swfP
     scene->swfBuffer = owned->data();
     stagedBuffers.push_back(std::move(owned));
     // Runs with the Movie API patches, on the result of this one.
-    MoviePatches::RegisterBuiltin("lobby", "HookCrashers (Classic roster)", SkipPainterJrInClassic);
+    std::vector<int> freshOnlyIds;
+    const auto& registry = Characters::Registry::Instance();
+    for (int k = 0; k < registry.AddonCount(); ++k) {
+        if (registry.Addons()[static_cast<std::size_t>(k)].freshOnly) freshOnlyIds.push_back(registry.FirstAddonId() + k);
+    }
+    MoviePatches::RegisterBuiltin("lobby", "HookCrashers (Classic roster)",
+                                  [freshOnlyIds](Edit::Movie& movie, std::string& error) {
+                                      return CharacterSprites::PatchClassicRoster(movie, freshOnlyIds, error);
+                                  });
     Core::Logger::Info("Patched lobby Classic character scan functions=%d scanCount=%d",
                        patchedCount,
                        scanCount);
@@ -856,22 +843,19 @@ LobbyPortraitInjection BuildLobbyPortraitInjection(const SWFBufferView& view) {
     ShapeInjection::ShapeIdAllocator allocator(view);
 
     for (const Characters::AddonCharacter& addon : Characters::Registry::Instance().Addons()) {
-        if (addon.assetDirectory.empty()) {
-            Core::Logger::Warn("Portrait shapes not injected for character '%s': no asset directory registered",
-                               addon.name.c_str());
-            continue;
-        }
-
-        if (!addon.freshOnly) {
+        const bool hasDirectory = !addon.assetDirectory.empty(); // without one the frames are still added
+        // One frame for every addon, Fresh only ones too: the game picks the
+        // frame from the character id, which counts them all.
+        if (injection.classicShapeIds.size() < static_cast<std::size_t>(CharacterSprites::kMaxClassicPortraits)) {
             const std::string classicPath = JoinPath(addon.assetDirectory, "portrait_classic.swf");
             // 0: no portrait file, the frame is added anyway (CharacterSprites
             // puts character.swf art or the base character's portrait there).
             injection.classicShapeIds.push_back(
-                FileExists(classicPath) ? ImportPortraitShape(classicPath, allocator, injection) : 0);
+                hasDirectory && !addon.freshOnly && FileExists(classicPath) ? ImportPortraitShape(classicPath, allocator, injection) : 0);
         }
 
         const std::string freshPath = JoinPath(addon.assetDirectory, "portrait.swf");
-        injection.freshShapeIds.push_back(FileExists(freshPath) ? ImportPortraitShape(freshPath, allocator, injection) : 0);
+        injection.freshShapeIds.push_back(hasDirectory && FileExists(freshPath) ? ImportPortraitShape(freshPath, allocator, injection) : 0);
     }
     return injection;
 }
