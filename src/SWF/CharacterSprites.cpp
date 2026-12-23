@@ -719,6 +719,67 @@ std::string SplashLabel(int index) {
     return "hc_magic_splash_" + std::to_string(index);
 }
 
+std::string BleedLabel(int index) {
+    return "hc_magic_bleed_" + std::to_string(index);
+}
+
+bool HasBleedArt(const Addon& addon) {
+    return addon.bleed && addon.library && addon.library->Find("magic_bleed");
+}
+
+// Bleeding. r3 of f_Damage is the victim, r6 the damage type; the attacker is
+// its `hitby` or, for effects, their owner.
+bool PatchBleed(Movie& movie, std::string& error) {
+    const std::string hitby = "Push r3, 'hitby'\nGetMember\n", owner = hitby + "Push 'owner'\nGetMember\n";
+    const std::string bleeds = "Push 'hc_bleed'\nGetMember\nNot\nIf ";
+    const std::string turn =
+        "Push r3\nNot\nIf hc_done\nPush r3, 'hc_bleed_hit', false\nSetMember\n"
+        "Push r6, 'DMG_MAGIC'\nGetVariable\nEquals2\nNot\nIf hc_done\n" + hitby + "Not\nIf hc_done\n" +
+        hitby + bleeds + "hc_owner\nPush r3, 'hc_bleed_hit', r3, 'hitby'\nGetMember\nSetMember\nJump hc_poison\n"
+        "hc_owner:\n" + owner + "Not\nIf hc_done\n" + owner + bleeds + "hc_done\n"
+        "Push r3, 'hc_bleed_hit', r3, 'hitby'\nGetMember\nPush 'owner'\nGetMember\nSetMember\n"
+        "hc_poison:\nPush 'DMG_POISON'\nGetVariable\nStoreRegister r6\nPop\nhc_done:\n";
+    if (!Edit::InsertCode(movie, "f_Damage", "", 1, 0, turn, error) ||
+        !Edit::ReplaceCode(movie, "f_Damage", "Push 'color_dark_green'\nGetVariable", 0, 0, -1,
+                           "Push r3, 'hc_bleeding', r3, 'hc_bleed_hit'\nGetMember\nSetMember\n"
+                           "Push r3, 'hc_bleeding'\nGetMember\nNot\nIf hc_green\n"
+                           "Push 'color_darkred'\nGetVariable\nJump hc_color\n"
+                           "hc_green:\nPush 'color_dark_green'\nGetVariable\nhc_color:\n", error)) {
+        return error = "f_Damage: " + error, false;
+    }
+    // The magic jump does not tell the victim who hit it. r1 victim, r2 player,
+    // r4 damage type.
+    if (!Edit::InsertCode(movie, "f_MagicExplosionCheckHit", "Push true\nStoreRegister r3\nPop", 0, 3,
+                          "Push r2, 'hc_bleed'\nGetMember\nNot\nIf hc_done\n"
+                          "Push r4, 'DMG_MAGIC'\nGetVariable\nEquals2\nNot\nIf hc_done\n"
+                          "Push r1, 'hitby', r2\nSetMember\nhc_done:\n", error)) {
+        return error = "f_MagicExplosionCheckHit: " + error, false;
+    }
+    // The poison bubbles, or the bleeding: every 8 ticks the addon's art, or
+    // every 4 a drop from the middle of the body.
+    const auto overlay = [](const char* name) {
+        return std::string("Push '") + name + "', r1, 2, 'f_RandomOverlay'\nCallFunction\nPop\n";
+    };
+    const auto every = [](const char* ticks, const char* other) {
+        return std::string("Push r1, 'poison_timer'\nGetMember\nPush ") + ticks + "\nModulo\nPush 0\nEquals2\nNot\nIf " +
+               other + "\n";
+    };
+    const std::string art = "Push r1, 'hc_bleeding'\nGetMember\nPush 'hc_bleed_art'\nGetMember\n";
+    const std::string effects =
+        "Push r1, 'hc_bleeding'\nGetMember\nNot\nIf hc_bubbles\n" + art + "Not\nIf hc_drops\n" + every("8", "hc_end") +
+        art + "Push r1, 2, 'f_RandomOverlay'\nCallFunction\nPop\nJump hc_end\nhc_drops:\n" + every("4", "hc_end") +
+        "Push false, r1, 'y'\nGetMember\nPush r1, 'body_y'\nGetMember\nAdd2\nPush 40\nSubtract\n"
+        "Push r1, 'y'\nGetMember\nPush r1, 'x'\nGetMember\nPush 4, 'f_BloodShrapnel2'\nCallFunction\nPop\nJump hc_end\n"
+        "hc_bubbles:\n" + every("12", "hc_8") + overlay("poison_fx2") + overlay("poison_fx4") + "Jump hc_end\nhc_8:\n" +
+        every("8", "hc_4") + overlay("poison_fx1") + overlay("poison_fx2") + overlay("poison_fx3") + "Jump hc_end\nhc_4:\n" +
+        every("4", "hc_end") + overlay("poison_fx2") + "hc_end:\n";
+    if (!Edit::ReplaceBetween(movie, "f_PoisonClock", "Push r1, 'poison_timer'\nGetMember\nPush 12\nModulo", 0,
+                              "Push r1, 'poison_timer', r1, 'poison_timer'", effects, error)) {
+        return error = "f_PoisonClock: " + error, false;
+    }
+    return true;
+}
+
 std::string LabelOf(const Tag& tag) {
     const char* text = reinterpret_cast<const char*>(tag.payload.data());
     return std::string(text, strnlen(text, tag.payload.size()));
@@ -874,7 +935,8 @@ bool HasMagicArt(const Addon& addon) {
 bool PatchMainMagic(Movie& movie, const std::vector<Addon>& addons, int firstAddonId, std::string& error) {
     if (addons.empty()) return true;
     // r1 player, r2 character id + 1. The native lookup does not know the addons.
-    std::string code = "Push r1, 'hc_magic', 0\nSetMember\nPush r1, 'hc_splash', false\nSetMember\n";
+    std::string code = "Push r1, 'hc_magic', 0\nSetMember\nPush r1, 'hc_splash', false\nSetMember\n"
+                       "Push r1, 'hc_bleed', false\nSetMember\nPush r1, 'hc_bleed_art', false\nSetMember\n";
     for (std::size_t k = 0; k < addons.size(); ++k) {
         const std::string next = "hc_magic_" + std::to_string(k), index = std::to_string(k + 1);
         code += "Push r2, " + std::to_string(firstAddonId + 1 + static_cast<int>(k)) + "\nEquals2\nNot\nIf " + next +
@@ -882,6 +944,8 @@ bool PatchMainMagic(Movie& movie, const std::vector<Addon>& addons, int firstAdd
         if (HasMagicArt(addons[k])) code += "Push r1, 'hc_magic', " + index + "\nSetMember\n";
         if (addons[k].library && addons[k].library->Find("magic_splash") && HasSplashChain(addons[k].magic))
             code += "Push r1, 'hc_splash', '" + SplashLabel(static_cast<int>(k + 1)) + "'\nSetMember\n";
+        if (addons[k].bleed) code += "Push r1, 'hc_bleed', true\nSetMember\n";
+        if (HasBleedArt(addons[k])) code += "Push r1, 'hc_bleed_art', '" + BleedLabel(static_cast<int>(k + 1)) + "'\nSetMember\n";
         code += next + ":\n";
     }
     if (!Edit::InsertCode(movie, "f_SetPlayerMagic",
@@ -895,11 +959,14 @@ bool PatchMainMagic(Movie& movie, const std::vector<Addon>& addons, int firstAdd
                           "Push r2, 'hc_splash'\nGetMember\nStoreRegister r5\nPop\nhc_vanilla:\n", error)) {
         return error = "f_AreaGeneral: " + error, false;
     }
+    if (std::any_of(addons.begin(), addons.end(), [](const Addon& addon) { return addon.bleed; })) {
+        return PatchBleed(movie, error);
+    }
     return true;
 }
 
 bool PatchFxMagic(Movie& movie, const std::vector<Addon>& addons, std::string& error) {
-    if (std::none_of(addons.begin(), addons.end(), HasMagicArt)) return true;
+    if (std::none_of(addons.begin(), addons.end(), [](const Addon& a) { return HasMagicArt(a) || HasBleedArt(a); })) return true;
     // Sprite placed by the root frame with `label`.
     const auto effect = [&movie](const std::string& label) -> std::uint16_t {
         DisplayList list;
@@ -965,6 +1032,15 @@ bool PatchFxMagic(Movie& movie, const std::vector<Addon>& addons, std::string& e
     std::map<int, std::string> labels;
     int frame = movie.FrameCount(0);
     for (std::size_t k = 0; k < addons.size(); ++k) {
+        if (HasBleedArt(addons[k])) {
+            const int art = importer.Get(addons[k], "magic_bleed", error);
+            int length = 0;
+            const std::uint16_t sprite = art > 0 ? PlayOnce(movie, static_cast<std::uint16_t>(art), length, error) : 0;
+            if (!sprite) return false;
+            frames[++frame] = Edit::SingleObject(sprite);
+            if (!Edit::SetPlacementName(frames[frame].begin()->second, "body")) return error = "fx: name", false;
+            labels[frame] = BleedLabel(static_cast<int>(k + 1));
+        }
         if (!HasSplashChain(addons[k].magic)) continue;
         const int art = importer.Get(addons[k], "magic_splash", error);
         if (art < 0) return false;

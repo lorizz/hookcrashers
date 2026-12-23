@@ -1,5 +1,7 @@
 {
   "base": 1,
+  "magic": 7,
+  "effect": "bleed",
   "color": "#C32071",
   "controller_color": "#A000FF"
 }

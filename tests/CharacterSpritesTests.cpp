@@ -201,6 +201,16 @@ void TestMagic() {
     out.EditCode([](HookCrashers::SWF::As2::Code&, bool&) { return false; }, error);
     Check(out.UndecodableBlocks() == 0, "all code readable: " + out.LastDecodeError());
 
+    // Bleeding art adds its own root label, only with the effect on.
+    const Library drops = MakeLibrary({"magic_bleed"});
+    std::vector<CS::Addon> bleeding(1);
+    bleeding[0].library = &drops;
+    movie = vanilla;
+    Check(CS::PatchFxMagic(movie, bleeding, error) && movie.FrameCount(0) == 4, "magic_bleed without the effect");
+    bleeding[0].bleed = true;
+    Check(CS::PatchFxMagic(movie, bleeding, error) && movie.FrameCount(0) == 5, "magic_bleed label: " + error);
+    Check(movie.FrameCount(sprites[0]) == 33, "no projectile frame for bleeding alone");
+
     Check(CS::MagicType(1) == 1 && CS::MagicType(7) == 8 && CS::MagicType(28) == 26 && CS::MagicType(32) == 33, "types");
     Check(!CS::HasSplashChain(2) && CS::HasSplashChain(4) && CS::HasSplashChain(7), "chains");
 }

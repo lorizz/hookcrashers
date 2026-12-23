@@ -33,7 +33,7 @@ std::string Join(const std::string& directory, const char* file) {
     return directory + (last == '\\' || last == '/' ? "" : "\\") + file;
 }
 
-// Flat character.json: "base", "magic": <int>, "color"/"controller_color": "#RRGGBB".
+// Flat character.json: "base", "magic": <int>, "effect": "bleed", "color"/"controller_color": "#RRGGBB".
 void ReadSettings(const std::string& path, CS::Addon& addon) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return;
@@ -48,6 +48,10 @@ void ReadSettings(const std::string& path, CS::Addon& addon) {
         const int magic = std::stoi(m[1].str());
         if (magic >= 1 && magic <= 32) addon.magic = magic;
         else Core::Logger::Warn("%s: magic %d is not a vanilla character (1-32), using 7 (arrows)", path.c_str(), magic);
+    }
+    if (std::regex_search(text, m, std::regex(R"re("effect"\s*:\s*"([^"]*)")re"))) {
+        if (m[1].str() == "bleed") addon.bleed = true;
+        else Core::Logger::Warn("%s: unknown effect '%s' (known: bleed)", path.c_str(), m[1].str().c_str());
     }
     if (std::regex_search(text, m, std::regex(R"re("color"\s*:\s*"#?([0-9A-Fa-f]{6})")re"))) {
         addon.hasColor = true;
@@ -109,6 +113,14 @@ void Install() {
         }
         Core::Logger::Info("Character '%s' graphics: base=%d classicIndex=%d color=%d", addon.name.c_str(), addon.base,
                            addon.classicIndex, addon.hasColor ? 1 : 0);
+        if (addon.bleed) {
+            Core::Logger::Info("Character '%s' magic makes enemies bleed (%s)", addon.name.c_str(),
+                               addon.library && addon.library->Find("magic_bleed") ? "magic_bleed" : "blood drops");
+            const int type = CS::MagicType(addon.magic);
+            if (type <= 4 || type == 12 || type == 25 || type == 27)
+                Core::Logger::Warn("Character '%s': the magic of character %d has an element, so it does not cause bleeding",
+                                   addon.name.c_str(), addon.magic);
+        }
         if (CS::HasMagicArt(addon)) {
             std::string art;
             for (const char* symbol : {"magic_splash", "magic_projectile", "magic_impact", "magic_jump"})

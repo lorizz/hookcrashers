@@ -170,6 +170,7 @@ frame dell'addon. Un unico file da distribuire e da aprire in Flash/JPEXS.
 - `base`: personaggio originale (1–32) da cui viene la grafica mancante.
 - `magic`: personaggio originale (1–32) di cui l'addon usa la magia; se manca
   vale 7 (le frecce del ladro).
+- `effect`: `"bleed"` fa sanguinare i nemici colpiti dalla magia (sotto).
 - `color` / `controller_color`: colore del personaggio e luce del controller.
 
 ### Magia propria
@@ -184,6 +185,7 @@ originali):
 | `magic_projectile` | proiettile in aria | si ripete |
 | `magic_impact` | dove il proiettile colpisce | una volta |
 | `magic_jump` | salto magico | una volta |
+| `magic_bleed` | effetto sul nemico che sanguina, con `"effect": "bleed"` | una volta, ripetuto a caso sul corpo |
 
 - Ogni export è uno sprite animato; con un fotogramma solo resta visibile 20
   fotogrammi. L'origine (0, 0) di splash e salto è a terra, y negativa in alto;
@@ -193,6 +195,11 @@ originali):
   etichette: fotogrammi 3 e 5). L'area colpita è quella delle frecce.
 - `magic_splash` non vale per i personaggi la cui magia a terra non è una
   catena: 2, 11, 12, 15, 19, 29, 30, 31 e 32 (il log lo segnala).
+- Il sanguinamento è il veleno (stessa durata, forza e resistenze dei nemici)
+  con tinta rosso scuro e gocce di sangue, o `magic_bleed`, al posto delle bolle
+  verdi. Lo causa solo la magia senza elemento: con `magic` 1, 2, 3, 4, 11, 24 o
+  26 non funziona (il log lo segnala). Se le gocce sono disattivate nelle
+  impostazioni del gioco si vedono le sue scintille.
 
 ## 9. Regole per chi disegna
 

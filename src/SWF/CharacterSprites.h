@@ -42,6 +42,7 @@ struct Addon {
     bool hasControllerColor = false;
     std::uint32_t controllerColor = 0;    // 0xRRGGBB controller light
     int magic = 7;                        // vanilla character whose magic it uses (7: the Thief's arrows)
+    bool bleed = false;                   // its magic makes enemies bleed
     bool legacyClassicPortrait = false;   // portrait_classic.swf (lobby, Cok6LoadHook)
     bool legacyFreshPortrait = false;     // portrait.swf
 };
@@ -117,6 +118,9 @@ bool PatchMenu(Edit::Movie& movie, const std::vector<Addon>& addons, std::string
 //   magic_projectile  the shot in the air (loops)
 //   magic_impact      where the shot hits
 //   magic_jump        the magic jump
+//   magic_bleed       drawn on a bleeding enemy (default: the game's blood drops)
+// Bleeding is poison (time, strength, resistances) with its own color and
+// effect; only magic damage without an element causes it.
 // Art plays once, except the projectile; a missing symbol keeps the vanilla art.
 int MagicType(int character);
 // Whether that character's ground magic is a chain magic_splash can replace.
