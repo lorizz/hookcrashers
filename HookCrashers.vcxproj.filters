@@ -38,6 +38,7 @@
     <ClCompile Include="src\Core\Config.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\Core\TexturePages.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\Core\GamePoolExpansion.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -115,6 +116,9 @@
     <ClInclude Include="src\Core\Config.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\Core\SmallBlocks.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\Core\TexturePages.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\Core\TexturePagesInternal.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\Core\GamePoolExpansion.h">
       <Filter>Header Files</Filter>
     </ClInclude>

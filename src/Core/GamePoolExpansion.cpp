@@ -1,8 +1,11 @@
 #include "GamePoolExpansion.h"
 #include "GamePoolExpansionInternal.h"
 #include "FileMemory.h"
+#include "SmallBlocks.h"
+#include "TexturePages.h"
 #include "Logger.h"
 #include "Memory.h"
+#include <atomic>
 #include <detours.h>
 #include <tlhelp32.h>
 #include <vector>
@@ -23,6 +26,7 @@ using CreateTextureFn = std::uint32_t*(__fastcall*)(std::uint32_t* result, const
 MakeFileRoomFn g_MakeFileRoom = nullptr;
 CreateTextureFn g_CreateTexture = nullptr;
 FileMemory g_FileMemory;
+SmallBlocks<> g_SmallBlocks;
 bool g_FileHooks = false; // File memory and texture hooks: optional, the pool works without.
 Functions g_Functions;
 bool g_Installed = false;
@@ -61,7 +65,12 @@ bool IsFilePool(const Pool* pool) {
 }
 
 void* __fastcall HookAllocate(Pool* pool, void*, int size) {
-    void* result = g_Expansion.Allocate(pool, size, IsMainPool(pool));
+    if (void* page = TexturePages::TakePageMemory(size)) return page;
+    const bool mainPool = IsMainPool(pool);
+    if (mainPool) {
+        if (void* block = g_SmallBlocks.Allocate(size)) return block;
+    }
+    void* result = g_Expansion.Allocate(pool, size, mainPool);
     if (result || !IsFilePool(pool)) return result;
     bool peak = false;
     result = g_FileMemory.Allocate(size, peak);
@@ -73,6 +82,7 @@ void* __fastcall HookAllocate(Pool* pool, void*, int size) {
     return result;
 }
 void __fastcall HookFree(Pool* pool, void*, void* allocation) {
+    if (g_SmallBlocks.Free(allocation)) return;
     if (!g_Expansion.Free(allocation) && !g_FileMemory.Free(allocation)) g_Functions.free(pool, allocation);
 }
 // The game asks for room in the file pool before it opens a file, and gives up
@@ -91,7 +101,10 @@ std::uint32_t* __fastcall HookCreateTexture(std::uint32_t* result, const Texture
     }
     return returned;
 }
-void __fastcall HookReset(Pool* pool) { g_Expansion.Reset(pool); }
+void __fastcall HookReset(Pool* pool) {
+    if (IsMainPool(pool)) g_SmallBlocks.Reset();
+    g_Expansion.Reset(pool);
+}
 
 bool VerifiedNativeCode() {
     const std::uint8_t allocate[] {0x55,0x8B,0xEC,0x83,0xEC,0x0C,0x53,0x56,0x8B,0xF1,0xBB,0x01,0,0,0,0x33,0xC9,0x89,0x75,0xFC,0x57,0x89,0x4D,0xF4};
@@ -107,6 +120,8 @@ bool VerifiedFileCode() {
     const std::uint8_t createTexture[] {0x55,0x8B,0xEC,0x81,0xEC,0x14,0x01,0,0,0xA1};
     return std::memcmp(reinterpret_cast<void*>(Memory::Va(kMakeFileRoomRva)), makeFileRoom, sizeof(makeFileRoom)) == 0 &&
            std::memcmp(reinterpret_cast<void*>(Memory::Va(kCreateTextureRva)), createTexture, sizeof(createTexture)) == 0;
+}
+
 }
 
 // Allocator code may already be in use by worker threads. Enlist them all so
@@ -132,7 +147,6 @@ bool EnlistThreads(std::vector<HANDLE>& handles) {
         if (DetourUpdateThread(thread) != NO_ERROR) { ok = false; break; }
     }
     return ok;
-}
 }
 
 bool Install(std::uint32_t budgetMiB) {
@@ -172,6 +186,20 @@ bool Install(std::uint32_t budgetMiB) {
     g_FileHooks = g_Installed && fileHooks;
     Logger::Info("Game pool expansion install=%d originalMiB=576 budgetMiB=%u", g_Installed ? 1 : 0, budgetMiB);
     return g_Installed;
+}
+
+bool IsInstalled() { return g_Installed; }
+
+void LogUsage(std::uint32_t texturePageMiB) {
+    static std::atomic<ULONGLONG> last {0};
+    const ULONGLONG now = GetTickCount64();
+    ULONGLONG previous = last.load();
+    if (!g_Installed || (previous && now - previous < 10000) || !last.compare_exchange_strong(previous, now)) return;
+    const Pool* pool = *reinterpret_cast<Pool**>(Memory::Va(0x361138));
+    if (!pool) return;
+    Logger::Info("Memory in use: poolMiB=%u extraPoolMiB=%u smallBlocksMiB=%u filesMiB=%u texturePagesMiB=%u (outside the 4 GiB) freeAddressMiB=%u",
+                 UsedBytes(*pool) >> 20, g_Expansion.ExtraUsedBytes() >> 20, g_SmallBlocks.Bytes() >> 20,
+                 g_FileMemory.Bytes() >> 20, texturePageMiB, FreeAddressMiB());
 }
 
 void Shutdown() {

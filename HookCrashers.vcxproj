@@ -149,6 +149,7 @@
     <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\Config.cpp" />
     <ClCompile Include="src\Core\GamePoolExpansion.cpp" />
+    <ClCompile Include="src\Core\TexturePages.cpp" />
     <ClCompile Include="src\Core\Logger.cpp" />
     <ClCompile Include="src\Core\Memory.cpp" />
     <ClCompile Include="src\Core\ModLoader.cpp" />
@@ -205,6 +206,9 @@
     <ClInclude Include="src\Core\Config.h" />
     <ClInclude Include="src\Core\GamePoolExpansion.h" />
     <ClInclude Include="src\Core\GamePoolExpansionInternal.h" />
+    <ClInclude Include="src\Core\SmallBlocks.h" />
+    <ClInclude Include="src\Core\TexturePages.h" />
+    <ClInclude Include="src\Core\TexturePagesInternal.h" />
     <ClInclude Include="src\Core\FileMemory.h" />
     <ClInclude Include="src\SWF\MovieSlots.h" />
     <ClInclude Include="src\SWF\MovieSlotsInternal.h" />
