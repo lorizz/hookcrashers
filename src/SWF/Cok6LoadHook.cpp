@@ -140,7 +140,11 @@ void AppendTag(std::vector<std::uint8_t>& out, std::uint16_t code, const std::ve
 }
 
 bool IsLikelyReadableGamePointer(std::uint32_t value) {
-    return value >= 0x10000 && value < 0x80000000;
+    // The game can use 4 GiB: with a lot of memory in use, pointers are above 2 GiB.
+    if (value < 0x10000 || value >= 0xFFFF0000) return false;
+    MEMORY_BASIC_INFORMATION region {};
+    return VirtualQuery(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(value)), &region, sizeof(region)) != 0 &&
+           region.State == MEM_COMMIT && (region.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0;
 }
 
 std::string EscapeAscii(const char* text, int length) {
