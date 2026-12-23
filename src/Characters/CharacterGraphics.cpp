@@ -33,7 +33,7 @@ std::string Join(const std::string& directory, const char* file) {
     return directory + (last == '\\' || last == '/' ? "" : "\\") + file;
 }
 
-// Flat character.json: "base": <int>, "color"/"controller_color": "#RRGGBB".
+// Flat character.json: "base", "magic": <int>, "color"/"controller_color": "#RRGGBB".
 void ReadSettings(const std::string& path, CS::Addon& addon) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return;
@@ -43,6 +43,11 @@ void ReadSettings(const std::string& path, CS::Addon& addon) {
         const int base = std::stoi(m[1].str());
         if (base >= 1 && base <= 32) addon.base = base;
         else Core::Logger::Warn("%s: base %d is not a vanilla character (1-32), using 1", path.c_str(), base);
+    }
+    if (std::regex_search(text, m, std::regex(R"re("magic"\s*:\s*(\d+))re"))) {
+        const int magic = std::stoi(m[1].str());
+        if (magic >= 1 && magic <= 32) addon.magic = magic;
+        else Core::Logger::Warn("%s: magic %d is not a vanilla character (1-32), using 7 (arrows)", path.c_str(), magic);
     }
     if (std::regex_search(text, m, std::regex(R"re("color"\s*:\s*"#?([0-9A-Fa-f]{6})")re"))) {
         addon.hasColor = true;
@@ -104,13 +109,26 @@ void Install() {
         }
         Core::Logger::Info("Character '%s' graphics: base=%d classicIndex=%d color=%d", addon.name.c_str(), addon.base,
                            addon.classicIndex, addon.hasColor ? 1 : 0);
+        if (CS::HasMagicArt(addon)) {
+            std::string art;
+            for (const char* symbol : {"magic_splash", "magic_projectile", "magic_impact", "magic_jump"})
+                art += std::string(" ") + symbol + (addon.library->Find(symbol) ? "=own" : "=vanilla");
+            Core::Logger::Info("Character '%s' magic of character %d, art:%s", addon.name.c_str(), addon.magic, art.c_str());
+            if (addon.library->Find("magic_splash") && !CS::HasSplashChain(addon.magic))
+                Core::Logger::Warn("Character '%s': the ground magic of character %d cannot be replaced, magic_splash is not used",
+                                   addon.name.c_str(), addon.magic);
+        }
         g_addons.push_back(std::move(addon));
     }
 
     const int firstAddonId = registry.FirstAddonId();
     const int firstWorkshopId = registry.FirstWorkshopId();
     Register("main", [firstAddonId, firstWorkshopId](SWF::Edit::Movie& movie, std::string& error) {
-        return CS::PatchMain(movie, g_addons, firstAddonId, firstWorkshopId, error);
+        return CS::PatchMain(movie, g_addons, firstAddonId, firstWorkshopId, error) &&
+               CS::PatchMainMagic(movie, g_addons, firstAddonId, error);
+    });
+    Register("fx", [](SWF::Edit::Movie& movie, std::string& error) {
+        return CS::PatchFxMagic(movie, g_addons, error);
     });
     Register("player", [](SWF::Edit::Movie& movie, std::string& error) {
         return PatchPlayerAndLog(movie, false, error);

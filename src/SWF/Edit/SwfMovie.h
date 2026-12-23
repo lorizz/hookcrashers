@@ -113,6 +113,8 @@ public:
     std::uint16_t CreateSprite(int frames);
     // Appends `count` empty frames to a sprite (not the root timeline).
     bool AddFrames(std::uint16_t spriteId, int count);
+    // Appends `count` empty frames to the root timeline (and to the header's count).
+    bool AddRootFrames(int count);
 
     // Placements in sprite `spriteId` (0 = root timeline).
     std::vector<Tag>* Timeline(std::uint16_t spriteId);

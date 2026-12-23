@@ -2,6 +2,7 @@
 // Optional: HC_TEST_SWF_DIR=<folder with the game's movie_*.cok6.swf dumps> (never in CI).
 #include "SWF/CharacterSprites.h"
 #include "SWF/SaveSlotButtonAsset.h"
+#include "SWF/Edit/As2Assembler.h"
 #include "SWF/Edit/FrameOps.h"
 #include "SWF/Edit/MovieOps.h"
 #include "SWF/Edit/ShapeColors.h"
@@ -113,6 +114,95 @@ void TestLobbyPortraitOrder() {
     Check(freshOnly == CharacterAt(movie, sprite, 136, 1), "Fresh only addon keeps its Fresh art");
     Check(a != freshOnly && b != freshOnly, "Classic addons have their Classic art");
     Check(CharacterAt(movie, sprite, 39, 1) == vanilla, "next frame untouched");
+}
+
+// A small fx: three effects with one frame per type, the arrows with the hit box.
+void TestMagic() {
+    const Bytes empty = EmptyMovie();
+    Movie movie;
+    std::string error;
+    Check(movie.Parse(empty.data(), empty.size(), error, 0), "parse");
+    const std::uint16_t shape = AddShape(movie, {Box(0, 0, 1, 1, 0xFF0000FF)});
+    const auto code = [&error](const std::string& text) {
+        HookCrashers::SWF::As2::Code c;
+        Check(HookCrashers::SWF::As2::Assemble(text, c.actions, error), "assemble: " + error);
+        c.actions.push_back(HookCrashers::SWF::As2::MakeAction(HookCrashers::SWF::As2::End));
+        Tag tag;
+        tag.code = TagDoAction;
+        tag.payload = c.Encode();
+        return tag;
+    };
+    const char* labels[] = {"general_projectile", "impact_general", "generaljump", "area_arrows"};
+    const char* fields[] = {"projectile_type", "projectile_type", "magic_type"};
+    std::uint16_t sprites[4];
+    Check(movie.AddRootFrames(4 - movie.FrameCount(0)), "root frames");
+    for (int i = 0; i < 4; ++i) {
+        sprites[i] = movie.CreateSprite(33);
+        Placement p;
+        p.depth = 1;
+        p.characterId = shape;
+        if (i == 3) p.name = "punch_pt";
+        Check(movie.AddPlacement(sprites[i], 1, p), "effect art");
+        if (i < 3) {
+            const std::string type = std::string("Push '_parent'\nGetVariable\nPush '") + fields[i] + "'\nGetMember\n";
+            std::vector<Tag>& timeline = *movie.Timeline(sprites[i]);
+            Tag select = code(type + "Push 1\nEquals2\nNot\nIf other\nStop\nother:\n");
+            HookCrashers::SWF::As2::Code c;
+            Check(c.Decode(select.payload.data(), select.payload.size(), error), "decode: " + error);
+            std::vector<HookCrashers::SWF::As2::Action> go;
+            Check(HookCrashers::SWF::As2::Assemble(type, go, error), "assemble");
+            go.push_back(HookCrashers::SWF::As2::MakeAction(0x9F, {0}));
+            c.Insert(static_cast<int>(c.actions.size()) - 1, go);
+            select.payload = c.Encode();
+            timeline.insert(timeline.begin(), select);
+        }
+        p = Placement();
+        p.depth = 1;
+        p.characterId = sprites[i];
+        p.name = "body";
+        if (i) Check(movie.AddRemoval(0, i + 1, 1), "root removal");
+        Check(movie.AddPlacement(0, i + 1, p), "root effect");
+        Tag label;
+        label.code = TagFrameLabel;
+        label.payload.assign(labels[i], labels[i] + std::string(labels[i]).size() + 1);
+        std::vector<Tag>& root = *movie.Timeline(0);
+        int frame = 0;
+        for (std::size_t t = 0; t < root.size(); ++t) {
+            if (root[t].code == TagShowFrame && ++frame == i + 1) {
+                root.insert(root.begin() + static_cast<std::ptrdiff_t>(t), label);
+                break;
+            }
+        }
+    }
+    const Movie vanilla = movie;
+    std::vector<CS::Addon> addons(3);
+    Check(CS::PatchFxMagic(movie, addons, error), "no art: " + error);
+    Check(movie.Serialize() == vanilla.Serialize(), "no art, no change");
+
+    const Library art = MakeLibrary({"magic_splash", "magic_projectile", "magic_jump"});
+    addons[1].library = &art;
+    addons[1].magic = 4;
+    addons[2].library = &art;
+    addons[2].magic = 2; // no chain: magic_splash is not used
+    Check(CS::PatchFxMagic(movie, addons, error), "fx: " + error);
+    Check(movie.FrameCount(0) == 5, "one splash label");
+    for (int i = 0; i < 3; ++i) Check(movie.FrameCount(sprites[i]) == 36, "a frame per addon");
+    Check(CharacterAt(movie, sprites[0], 35, 1) != shape && CharacterAt(movie, sprites[0], 35, 1), "own projectile");
+    Check(CharacterAt(movie, sprites[1], 35, 1) == shape, "vanilla impact without art");
+    Check(CharacterAt(movie, sprites[0], 34, 1) == shape, "addon without magic art: nothing written");
+    const std::uint16_t splash = CharacterAt(movie, 0, 5, 1);
+    Check(movie.FrameCount(splash) == 21, "still art stays 20 frames");
+    Check(CharacterAt(movie, splash, 3, 2) && !CharacterAt(movie, splash, 4, 2), "hit box for one frame");
+    Check(!CharacterAt(movie, splash, 21, 1), "nothing left at the end");
+    Movie out = Reparse(movie);
+    Check(out.FrameCount(0) == 5, "root frames after saving");
+    const Bytes saved = out.Serialize();
+    Check(saved[8 + 6 + 2] == 5, "root frame count in the header"); // 6 bytes of RECT, 2 of frame rate
+    out.EditCode([](HookCrashers::SWF::As2::Code&, bool&) { return false; }, error);
+    Check(out.UndecodableBlocks() == 0, "all code readable: " + out.LastDecodeError());
+
+    Check(CS::MagicType(1) == 1 && CS::MagicType(7) == 8 && CS::MagicType(28) == 26 && CS::MagicType(32) == 33, "types");
+    Check(!CS::HasSplashChain(2) && CS::HasSplashChain(4) && CS::HasSplashChain(7), "chains");
 }
 
 Movie Reparse(Movie& movie) {
@@ -361,6 +451,7 @@ int main() {
     TestPartFrames();
     TestPartSymbols();
     TestLobbyPortraitOrder();
+    TestMagic();
     TestShapeColors();
     if (const char* dir = std::getenv("HC_TEST_SWF_DIR")) TestGame(dir);
     std::printf("PASS %d\n", g_checks);

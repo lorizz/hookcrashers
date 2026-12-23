@@ -159,7 +159,7 @@ bool WriteFrames(Movie& movie, std::uint16_t spriteId, const std::map<int, Displ
     const int last = frames.rbegin()->first;
     const int count = movie.FrameCount(spriteId);
     if (count < 0) return error = "no sprite " + std::to_string(spriteId), false;
-    if (last > count && !movie.AddFrames(spriteId, last - count)) return error = "cannot add frames", false;
+    if (last > count && !(spriteId ? movie.AddFrames(spriteId, last - count) : movie.AddRootFrames(last - count))) return error = "cannot add frames", false;
 
     std::vector<DisplayList> original;
     if (!AllDisplayLists(movie, spriteId, original, error)) return false;

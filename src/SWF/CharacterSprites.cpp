@@ -1,5 +1,6 @@
 #include "CharacterSprites.h"
 
+#include "Edit/As2Assembler.h"
 #include "Edit/As2Code.h"
 #include "Edit/FrameOps.h"
 #include "Edit/MovieOps.h"
@@ -687,6 +688,310 @@ bool PatchMenu(Movie& movie, const std::vector<Addon>& addons, std::string& erro
     // (Copies of the card would also copy its code, and MENU almost fills
     // the engine's 1 MB string table.)
     movie.definitionsAtFrameEnd = true;
+    return true;
+}
+
+int MagicType(int character) {
+    // As f_SpawnPlayer and f_SetPlayerMagic: type 29 uses the magic of 26.
+    const int type = character <= 4 ? character : character + 1;
+    return type == 29 ? 26 : type;
+}
+
+bool HasSplashChain(int character) {
+    switch (MagicType(character)) {
+    case 2:  // lightning beam
+    case 12: // fireball
+    case 13: // heal
+    case 16: case 20: // tornado
+    case 30: case 31: case 32: case 33: // their own functions
+        return false;
+    default:
+        return true;
+    }
+}
+
+namespace {
+
+const char* const kMagicSymbols[] = {"magic_splash", "magic_projectile", "magic_impact", "magic_jump"};
+constexpr int kStillFrames = 20; // how long one-frame art stays
+
+std::string SplashLabel(int index) {
+    return "hc_magic_splash_" + std::to_string(index);
+}
+
+std::string LabelOf(const Tag& tag) {
+    const char* text = reinterpret_cast<const char*>(tag.payload.data());
+    return std::string(text, strnlen(text, tag.payload.size()));
+}
+
+// Frame (1-based) of a label in a timeline; 0 when missing.
+int LabelFrame(const std::vector<Tag>& timeline, const std::string& label) {
+    int frame = 1;
+    for (const Tag& tag : timeline) {
+        if (tag.code == Edit::TagShowFrame) ++frame;
+        else if (tag.code == Edit::TagFrameLabel && LabelOf(tag) == label) return frame;
+    }
+    return 0;
+}
+
+// Puts `added` in frame `frame` (1-based), before its ShowFrame.
+bool AddToFrame(Movie& movie, std::uint16_t sprite, int frame, const std::vector<Tag>& added) {
+    std::vector<Tag>* timeline = movie.Timeline(sprite);
+    int seen = 0;
+    for (std::size_t i = 0; timeline && i < timeline->size(); ++i) {
+        if ((*timeline)[i].code != Edit::TagShowFrame || ++seen != frame) continue;
+        timeline->insert(timeline->begin() + static_cast<std::ptrdiff_t>(i), added.begin(), added.end());
+        return true;
+    }
+    return false;
+}
+
+bool AddCode(Movie& movie, std::uint16_t sprite, int frame, const std::string& text, std::string& error) {
+    As2::Code code;
+    if (!As2::Assemble(text, code.actions, error)) return false;
+    code.actions.push_back(As2::MakeAction(As2::End));
+    Tag tag;
+    tag.code = Edit::TagDoAction;
+    tag.payload = code.Encode();
+    return AddToFrame(movie, sprite, frame, {tag}) || (error = "no frame for the code", false);
+}
+
+// The DoAction tags of a frame.
+std::vector<Tag> CodeOfFrame(Movie& movie, std::uint16_t sprite, int frame) {
+    std::vector<Tag> out;
+    int at = 1;
+    for (const Tag& tag : *movie.Timeline(sprite)) {
+        if (tag.code == Edit::TagShowFrame) ++at;
+        else if (at == frame && tag.code == Edit::TagDoAction) out.push_back(tag);
+    }
+    return out;
+}
+
+// A sprite that plays `art` once, then shows nothing and stops: the game
+// leaves a finished effect on the stage until its slot is used again.
+std::uint16_t PlayOnce(Movie& movie, std::uint16_t art, int& frames, std::string& error) {
+    frames = movie.FrameCount(art);
+    if (frames < 2) frames = kStillFrames;
+    const std::uint16_t sprite = movie.CreateSprite(frames + 1);
+    Edit::Placement p;
+    p.depth = 1;
+    p.characterId = art;
+    if (!sprite || !movie.AddPlacement(sprite, 1, p) || !movie.AddRemoval(sprite, frames + 1, 1) ||
+        !AddCode(movie, sprite, frames + 1, "Stop\n", error)) {
+        if (error.empty()) error = "cannot build a magic sprite";
+        return 0;
+    }
+    return sprite;
+}
+
+const char* MagicDamage(int type) {
+    switch (type) {
+    case 1: return "DMG_POISON";
+    case 3: case 27: return "DMG_ICE";
+    case 4: case 25: return "DMG_FIRE";
+    default: return "DMG_MAGIC";
+    }
+}
+
+// One step of a ground magic, as the vanilla area_* sprites: hits what its
+// "punch_pt" box touches and starts the next step further on.
+bool AddSplashCode(Movie& movie, std::uint16_t sprite, int hit, int chain, int type, const std::string& label,
+                   const std::vector<std::uint8_t>& hitBox, std::string& error) {
+    const std::string parent = "Push '_parent'\nGetVariable\n", root = "Push '_root'\nGetVariable\n";
+    const std::string next =
+        parent + "Push 'current_chain'\nGetMember\n" + parent + "Push 'magic_chain'\nGetMember\nLess2\nNot\nIf hc_end\n" +
+        parent + "Push '_xscale'\nGetMember\nPush 0\nGreater\nNot\nIf hc_left\n"
+        "Push 'x', 65\nDefineLocal\nPush 'u_xscale', 100\nDefineLocal\nJump hc_next\nhc_left:\n"
+        "Push 'x', -65\nDefineLocal\nPush 'u_xscale', -100\nDefineLocal\nhc_next:\n"
+        "Push 'u_temp', 100, 'u_xscale'\nGetVariable\nPush '" + label + "'\n" +
+        parent + "Push '_y'\nGetMember\nPush 1\nAdd2\n" + parent + "Push '_y'\nGetMember\n" + parent +
+        "Push '_x'\nGetMember\nPush 6\n" + root + "Push 'f_FX'\nCallMethod\nDefineLocal\n"
+        "Push 'u_temp'\nGetVariable\n" + parent + "Push 2\n" + root + "Push 'f_InitSplashChild'\nCallMethod\nPop\n"
+        "Push 0, 'x'\nGetVariable\nPush 'u_temp'\nGetVariable\nPush 3\n" + root + "Push 'f_MoveCharH'\nCallMethod\nPop\n"
+        "hc_end:\n";
+    const std::string strike =
+        parent + "Push 'force_x', 8, 4\nRandomNumber\nAdd2\nSetMember\n" +
+        parent + "Push 'force_y', 0, 20, 4\nRandomNumber\nAdd2\nSubtract\nSetMember\n" +
+        parent + "Push 'punch_group', 400\nSetMember\n" +
+        parent + "Push 'attack_type'\n" + root + "Push '" + MagicDamage(type) + "'\nGetMember\nSetMember\n" +
+        parent + "Push 1\n" + parent + "Push 'fp_PunchHit'\nCallMethod\nPop\n";
+    Tag box;
+    box.code = Edit::TagPlaceObject2;
+    box.payload = hitBox;
+    box.payload[1] = 2; // depth
+    box.payload[2] = 0;
+    if (!AddToFrame(movie, sprite, hit, {box}) || !movie.AddRemoval(sprite, hit + 1, 2)) {
+        return error = "cannot place the hit box", false;
+    }
+    return AddCode(movie, sprite, chain, next, error) && AddCode(movie, sprite, hit, strike, error);
+}
+
+// The first frame of the fx sprites sends them to the frame of their type.
+// For the magic of an addon with its own art, to that art instead: frame
+// `first` + hc_magic.
+bool RedirectFrames(Movie& movie, std::uint16_t sprite, const std::string& field, int first, std::string& error) {
+    const std::string parent = "Push '_parent'\nGetVariable\n", owner = parent + "Push 'owner'\nGetMember\n";
+    // Goes to `other` unless the effect is the owner's own magic.
+    const auto unlessOwn = [&](const std::string& other) {
+        return owner + "Not\nIf " + other + "\n" + owner + "Push 'hc_magic'\nGetMember\nNot\nIf " + other + "\n" + owner +
+               "Push 'magic_type'\nGetMember\n" + parent + "Push '" + field + "'\nGetMember\nEquals2\nNot\nIf " + other + "\n";
+    };
+    std::vector<As2::Action> type1, target;
+    // On the stack: whether the type is 1, whose art is this very frame.
+    if (!As2::Assemble("Not\nIf hc_no\n" + unlessOwn("hc_yes") +
+                           "hc_no:\nPush false\nJump hc_done\nhc_yes:\nPush true\nhc_done:\n", type1, error) ||
+        // On the stack: the frame to go to.
+        !As2::Assemble(unlessOwn("hc_done") + "Pop\n" + owner + "Push 'hc_magic'\nGetMember\nPush " +
+                           std::to_string(first) + "\nAdd2\nhc_done:\n", target, error)) {
+        return false;
+    }
+    for (Tag& tag : *movie.Timeline(sprite)) {
+        if (tag.code == Edit::TagShowFrame) break;
+        if (tag.code != Edit::TagDoAction) continue;
+        As2::Code code;
+        if (!code.Decode(tag.payload.data(), tag.payload.size(), error)) return false;
+        const int compare = code.Find({"Push '" + field + "'", "GetMember", "Push 1", "Equals2"});
+        int go = -1;
+        for (int i = 0; i < static_cast<int>(code.actions.size()); ++i)
+            if (code.actions[static_cast<std::size_t>(i)].code == 0x9F) go = i; // GotoFrame2
+        if (compare < 0 || go <= compare) continue;
+        code.Insert(go, target);
+        code.Insert(compare + 4, type1);
+        tag.payload = code.Encode();
+        return true;
+    }
+    return error = "no frame selection by " + field + " in sprite " + std::to_string(sprite), false;
+}
+
+} // namespace
+
+bool HasMagicArt(const Addon& addon) {
+    for (const char* symbol : kMagicSymbols)
+        if (addon.library && addon.library->Find(symbol)) return true;
+    return false;
+}
+
+bool PatchMainMagic(Movie& movie, const std::vector<Addon>& addons, int firstAddonId, std::string& error) {
+    if (addons.empty()) return true;
+    // r1 player, r2 character id + 1. The native lookup does not know the addons.
+    std::string code = "Push r1, 'hc_magic', 0\nSetMember\nPush r1, 'hc_splash', false\nSetMember\n";
+    for (std::size_t k = 0; k < addons.size(); ++k) {
+        const std::string next = "hc_magic_" + std::to_string(k), index = std::to_string(k + 1);
+        code += "Push r2, " + std::to_string(firstAddonId + 1 + static_cast<int>(k)) + "\nEquals2\nNot\nIf " + next +
+                "\nPush r1, 'magic_type', " + std::to_string(MagicType(addons[k].magic)) + "\nSetMember\n";
+        if (HasMagicArt(addons[k])) code += "Push r1, 'hc_magic', " + index + "\nSetMember\n";
+        if (addons[k].library && addons[k].library->Find("magic_splash") && HasSplashChain(addons[k].magic))
+            code += "Push r1, 'hc_splash', '" + SplashLabel(static_cast<int>(k + 1)) + "'\nSetMember\n";
+        code += next + ":\n";
+    }
+    if (!Edit::InsertCode(movie, "f_SetPlayerMagic",
+                          "Push r1, 'magic_type', r3, r2, 2, 'GetMagicTypeOverride'\nCallFunction\nSetMember", 0, 3, code,
+                          error)) {
+        return error = "f_SetPlayerMagic: " + error, false;
+    }
+    // r2 player, r5 label of the ground magic.
+    if (!Edit::InsertCode(movie, "f_AreaGeneral", "", 1, 0,
+                          "Push r2, 'hc_splash'\nGetMember\nNot\nIf hc_vanilla\n"
+                          "Push r2, 'hc_splash'\nGetMember\nStoreRegister r5\nPop\nhc_vanilla:\n", error)) {
+        return error = "f_AreaGeneral: " + error, false;
+    }
+    return true;
+}
+
+bool PatchFxMagic(Movie& movie, const std::vector<Addon>& addons, std::string& error) {
+    if (std::none_of(addons.begin(), addons.end(), HasMagicArt)) return true;
+    // Sprite placed by the root frame with `label`.
+    const auto effect = [&movie](const std::string& label) -> std::uint16_t {
+        DisplayList list;
+        std::string ignored;
+        const int frame = LabelFrame(movie.tags, label);
+        Edit::Placement p;
+        if (!frame || !Edit::DisplayListAt(movie, 0, frame, list, ignored) || list.empty() ||
+            !Edit::ParsePlacement(list.begin()->second, p) || !movie.FindSprite(p.characterId)) {
+            return 0;
+        }
+        return p.characterId;
+    };
+    Importer importer(movie);
+    struct Effect {
+        const char* label;
+        const char* field;
+        const char* symbol;
+        bool once;
+    };
+    const Effect effects[] = {{"general_projectile", "projectile_type", "magic_projectile", false},
+                              {"impact_general", "projectile_type", "magic_impact", true},
+                              {"generaljump", "magic_type", "magic_jump", true}};
+    for (const Effect& e : effects) {
+        const std::uint16_t sprite = effect(e.label);
+        if (!sprite) return error = std::string("fx: no sprite at ") + e.label, false;
+        const int first = movie.FrameCount(sprite);
+        std::map<int, DisplayList> frames;
+        std::map<int, std::vector<Tag>> scripts;
+        for (std::size_t k = 0; k < addons.size(); ++k) {
+            if (!HasMagicArt(addons[k])) continue;
+            const int frame = first + static_cast<int>(k) + 1, vanilla = MagicType(addons[k].magic);
+            int art = importer.Get(addons[k], e.symbol, error);
+            if (art < 0) return false;
+            if (art && e.once) {
+                int length = 0;
+                art = PlayOnce(movie, static_cast<std::uint16_t>(art), length, error);
+                if (!art) return false;
+            }
+            if (art) frames[frame] = Edit::SingleObject(static_cast<std::uint16_t>(art));
+            else if (!Edit::DisplayListAt(movie, sprite, vanilla, frames[frame], error)) return false;
+            scripts[frame] = CodeOfFrame(movie, sprite, vanilla); // damage, sound, trail
+        }
+        if (!Edit::WriteFrames(movie, sprite, frames, error)) return false;
+        for (const auto& script : scripts) {
+            if (!AddToFrame(movie, sprite, script.first, script.second)) return error = "fx: frame missing", false;
+        }
+        if (!RedirectFrames(movie, sprite, e.field, first, error)) return false;
+    }
+
+    const std::uint16_t arrows = effect("area_arrows");
+    std::vector<std::uint8_t> hitBox;
+    if (arrows) {
+        for (const Tag& tag : *movie.Timeline(arrows)) {
+            Edit::Placement p;
+            if (tag.code == Edit::TagPlaceObject2 && Edit::ParsePlacement(tag.payload, p) && p.name == "punch_pt" &&
+                p.characterId) {
+                hitBox = tag.payload;
+            }
+        }
+    }
+    if (hitBox.empty()) return error = "fx: no hit box in area_arrows", false;
+    std::map<int, DisplayList> frames;
+    std::map<int, std::string> labels;
+    int frame = movie.FrameCount(0);
+    for (std::size_t k = 0; k < addons.size(); ++k) {
+        if (!HasSplashChain(addons[k].magic)) continue;
+        const int art = importer.Get(addons[k], "magic_splash", error);
+        if (art < 0) return false;
+        if (!art) continue;
+        int length = 0;
+        const std::uint16_t sprite = PlayOnce(movie, static_cast<std::uint16_t>(art), length, error);
+        if (!sprite) return false;
+        const std::vector<Tag>* timeline = movie.Timeline(static_cast<std::uint16_t>(art));
+        const int hit = timeline ? LabelFrame(*timeline, "hit") : 0, chain = timeline ? LabelFrame(*timeline, "chain") : 0;
+        const std::string label = SplashLabel(static_cast<int>(k + 1));
+        if (!AddSplashCode(movie, sprite, std::min(hit ? hit : 3, length), std::min(chain ? chain : 5, length),
+                           MagicType(addons[k].magic), label, hitBox, error)) {
+            return false;
+        }
+        DisplayList list = Edit::SingleObject(sprite);
+        if (!Edit::SetPlacementName(list.begin()->second, "body")) return error = "fx: name", false;
+        frames[++frame] = std::move(list);
+        labels[frame] = label;
+    }
+    if (!Edit::WriteFrames(movie, 0, frames, error)) return false;
+    for (const auto& entry : labels) {
+        Tag tag;
+        tag.code = Edit::TagFrameLabel;
+        tag.payload.assign(entry.second.begin(), entry.second.end());
+        tag.payload.push_back(0);
+        if (!AddToFrame(movie, 0, entry.first, {tag})) return error = "fx: root frame missing", false;
+    }
     return true;
 }
 

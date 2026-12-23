@@ -160,13 +160,39 @@ frame dell'addon. Un unico file da distribuire e da aprire in Flash/JPEXS.
 
 ```json
 {
-  "base": "green_knight",
-  "char_color": "0x3FA535",
-  "controller_color": "0x00FF00",
-  "classic": true,
-  "fresh": true
+  "base": 1,
+  "magic": 4,
+  "color": "#3FA535",
+  "controller_color": "#00FF00"
 }
 ```
+
+- `base`: personaggio originale (1–32) da cui viene la grafica mancante.
+- `magic`: personaggio originale (1–32) di cui l'addon usa la magia; se manca
+  vale 7 (le frecce del ladro).
+- `color` / `controller_color`: colore del personaggio e luce del controller.
+
+### Magia propria
+
+Danno, elemento, suoni, scia e mosse sono quelli della magia scelta con
+`magic`. Questi export ne sostituiscono i disegni (quelli mancanti restano
+originali):
+
+| Export | Cosa disegna | Durata |
+|---|---|---|
+| `magic_splash` | magia a terra, un passo della catena | una volta |
+| `magic_projectile` | proiettile in aria | si ripete |
+| `magic_impact` | dove il proiettile colpisce | una volta |
+| `magic_jump` | salto magico | una volta |
+
+- Ogni export è uno sprite animato; con un fotogramma solo resta visibile 20
+  fotogrammi. L'origine (0, 0) di splash e salto è a terra, y negativa in alto;
+  proiettile e impatto sono centrati. Si disegna rivolto a destra.
+- In `magic_splash` le etichette di fotogramma `hit` e `chain` dicono quando
+  colpisce e quando parte il passo successivo, 65 px più avanti (senza
+  etichette: fotogrammi 3 e 5). L'area colpita è quella delle frecce.
+- `magic_splash` non vale per i personaggi la cui magia a terra non è una
+  catena: 2, 11, 12, 15, 19, 29, 30, 31 e 32 (il log lo segnala).
 
 ## 9. Regole per chi disegna
 

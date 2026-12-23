@@ -480,6 +480,20 @@ std::uint16_t Movie::CreateSprite(int frames) {
     return AddDefinition(std::move(sprite)) ? id : 0;
 }
 
+bool Movie::AddRootFrames(int count) {
+    if (count < 1 || m_header.size() < 2) return false;
+    const int frames = FrameCount(0) + count;
+    if (frames > 0xFFFF) return false;
+    auto end = tags.end();
+    if (!tags.empty() && tags.back().code == TagEnd) --end;
+    Tag showFrame;
+    showFrame.code = TagShowFrame;
+    tags.insert(end, static_cast<std::size_t>(count), showFrame);
+    m_header[m_header.size() - 2] = static_cast<std::uint8_t>(frames);
+    m_header[m_header.size() - 1] = static_cast<std::uint8_t>(frames >> 8);
+    return true;
+}
+
 bool Movie::AddFrames(std::uint16_t spriteId, int count) {
     Tag* sprite = spriteId ? FindSprite(spriteId) : nullptr;
     if (!sprite || count < 1 || sprite->payload.size() < 4) return false;

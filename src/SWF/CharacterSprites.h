@@ -41,6 +41,7 @@ struct Addon {
     std::uint32_t color = 0;              // 0xRRGGBB tint of the character
     bool hasControllerColor = false;
     std::uint32_t controllerColor = 0;    // 0xRRGGBB controller light
+    int magic = 7;                        // vanilla character whose magic it uses (7: the Thief's arrows)
     bool legacyClassicPortrait = false;   // portrait_classic.swf (lobby, Cok6LoadHook)
     bool legacyFreshPortrait = false;     // portrait.swf
 };
@@ -108,6 +109,23 @@ bool PatchLobbyPortraits(Edit::Movie& movie, const std::vector<Addon>& addons, s
 constexpr int kMenuFreshOffset = 100;
 constexpr int kMenuFreshLastVanilla = 132;
 bool PatchMenu(Edit::Movie& movie, const std::vector<Addon>& addons, std::string& error);
+
+// Magic. An addon has the magic type of its `magic` character: damage,
+// sounds and moves are the vanilla ones. character.swf can replace the art:
+//   magic_splash      ground magic (one step of the chain; frame labels "hit"
+//                     and "chain" say when it hits and starts the next step)
+//   magic_projectile  the shot in the air (loops)
+//   magic_impact      where the shot hits
+//   magic_jump        the magic jump
+// Art plays once, except the projectile; a missing symbol keeps the vanilla art.
+int MagicType(int character);
+// Whether that character's ground magic is a chain magic_splash can replace.
+bool HasSplashChain(int character);
+bool HasMagicArt(const Addon& addon);
+// main: magic type and art of every addon.
+bool PatchMainMagic(Edit::Movie& movie, const std::vector<Addon>& addons, int firstAddonId, std::string& error);
+// fx: the frames with the art.
+bool PatchFxMagic(Edit::Movie& movie, const std::vector<Addon>& addons, std::string& error);
 
 // The entries of `list` that are drawing only (what a symbol replaces).
 Edit::DisplayList ArtOf(Edit::Movie& movie, const Edit::DisplayList& list);
