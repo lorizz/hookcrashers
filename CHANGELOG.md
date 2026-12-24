@@ -5,6 +5,12 @@ All notable changes to HookCrashers. Stable releases are listed as
 the testing channel. The workflow uses the section matching `VERSION` as the
 release notes.
 
+## 5.3.4 - 2026-12-24
+
+### Changed
+
+- **Large mods work without changing settings:** the default `game_pool_mib` is now 3072 (the maximum) instead of 1024. It is only a limit, memory is taken when the game needs it, so small mods use the same as before. `HookCrashers.yaml` files that already exist do not need an edit: `1024`, the old default, counts as 3072; any other value is kept. `texture_pages` is on by default, also when the file does not have it.
+
 ## 5.3.3 - 2026-12-24
 
 ### Fixed

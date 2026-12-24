@@ -16,7 +16,7 @@ struct RuntimeConfig {
     bool showExternalConsole = false;
     bool enableOverlay = true;
     unsigned int overlayToggleKey = 0x24; // VK_HOME
-    unsigned int gamePoolMiB = 1024; // 576 MiB original pool plus on-demand overflow arenas.
+    unsigned int gamePoolMiB = 3072; // Limit only: 576 MiB original pool plus arenas added on demand.
     bool texturePages = true; // Texture pixels outside the game's 4 GiB (see TexturePages.h).
 };
 
