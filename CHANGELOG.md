@@ -5,6 +5,24 @@ All notable changes to HookCrashers. Stable releases are listed as
 the testing channel. The workflow uses the section matching `VERSION` as the
 release notes.
 
+## 5.3.3 - 2026-12-24
+
+### Fixed
+
+- **Textures no longer fill the game's 4 GiB:** the texture pages (16 MiB each on Ultra) all stayed in the game's memory until every movie was loaded, and then Direct3D kept a copy of each in the same 4 GiB, so big mods ran out (`CreateTexture` error `0x8007000E`). Their pixels are now kept outside the address space, with at most 8 pages mapped at a time, and the textures are in video memory; after a Direct3D reset they are filled again. `texture_pages: false` in `HookCrashers.yaml` turns it off.
+- **Memory budget above 1536 MiB:** `game_pool_mib` in `HookCrashers.yaml` accepted at most 1536; a larger value (2048) was ignored and the default 1024 stayed. The maximum is now 3072, a larger value uses the maximum, and the overflow memory is no longer limited to 16 blocks of 64 MiB. When no free range of 64 MiB is left the pool grows by just the size requested. When the budget runs out the log says so and gives the path of the `HookCrashers.yaml` in use.
+- **More than 20 SWF movies at once:** the game holds up to 20 loaded movies, and with no free slot it wrote over its own data (crash or stuck loading). There are now 200 slots; if even those run out the movie does not load and the log says so.
+- **Files bigger than the game's 16 MiB file memory:** open files (movies above all) share a fixed 16 MiB, and a file that did not fit kept the level loading forever. What does not fit now gets its own memory, given back when the game frees the file; nothing is reserved in advance and there is nothing to configure (needs the game pool expansion, on by default).
+- **Unused overflow memory goes back to Windows:** the 64 MiB blocks added to the game pool stayed reserved after everything in them was freed, which left less of the game's 4 GiB address space to Direct3D (it keeps its own copy of every texture there). Empty blocks are now released; one is kept while more than 768 MiB of address space are free. The log shows the free address space when the pool grows and warns when it is low.
+- **Game memory above 2 GiB:** movie names stored above 2 GiB were not recognized when a movie loaded, so patches for it could be skipped.
+
+### Changed
+
+- **Faster loading of movies with many images:** for each image the game searched every page from the start. Pages where an image of that size cannot fit are now skipped; images end up in the same places.
+- **Faster small allocations:** blocks up to 512 bytes come from fixed-size chunks instead of the game's list of free blocks, which was walked for every request.
+- **Memory use in the log:** a line with the memory in use when a movie is unloaded, to spot leaks.
+- **Texture errors in the log:** when Direct3D cannot create a texture the log gives its size and the free address space.
+
 ## 5.3.2 - 2026-12-14
 
 ### Fixed
