@@ -38,6 +38,9 @@ struct Functions {
     ResetFn reset = nullptr;
 };
 
+constexpr std::uint32_t kArenaMiB = 64;
+constexpr std::size_t kArenaCount = 64;
+
 enum class GrowthResult { Added, BudgetReached, ReserveFailed, InvalidLayout };
 using Reporter = void(*)(GrowthResult, std::uint32_t, std::uint32_t, std::uint32_t);
 using ReserveFn = void*(*)(std::size_t);
@@ -82,7 +85,7 @@ public:
         const auto needed = aligned + 32; // Native allocation header, aligned to 32 bytes.
         const auto used = static_cast<std::uint64_t>(owner->capacity) + m_ExtraBytes;
         const auto available = used < m_Budget ? m_Budget - used : 0;
-        constexpr std::uint64_t chunkSize = 64ull * 1024 * 1024;
+        constexpr std::uint64_t chunkSize = std::uint64_t{kArenaMiB} * 1024 * 1024;
         auto capacity = needed > chunkSize ? needed : chunkSize;
         capacity = (capacity + 0xFFFF) & ~std::uint64_t{0xFFFF};
         if (capacity > available) capacity = available & ~std::uint64_t{0xFFFF};
@@ -92,6 +95,12 @@ public:
         }
 
         void* storage = m_Reserve(static_cast<std::size_t>(capacity));
+        const auto smallest = (needed + 0xFFFF) & ~std::uint64_t{0xFFFF};
+        if (!storage && smallest < capacity) {
+            // No free range for a whole arena: take just what this request needs.
+            capacity = smallest;
+            storage = m_Reserve(static_cast<std::size_t>(capacity));
+        }
         if (!storage) {
             Report(GrowthResult::ReserveFailed, static_cast<std::uint32_t>(size));
             return nullptr;
@@ -178,7 +187,7 @@ private:
     ReserveFn m_Reserve;
     ReleaseFn m_Release;
     SRWLOCK m_Lock = SRWLOCK_INIT;
-    std::array<Arena, 16> m_Arenas {};
+    std::array<Arena, kArenaCount> m_Arenas {};
     Pool* m_Owner = nullptr;
     std::uint32_t m_Budget = 1024u * 1024 * 1024;
     std::uint32_t m_BaseCapacity = 0;
