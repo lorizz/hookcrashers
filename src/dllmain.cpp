@@ -18,6 +18,7 @@
 #include "Save/SaveSlots.h"
 #include "UI/SaveSlotMenu.h"
 #include "SWF/SWFStringTableExpansion.h"
+#include "SWF/MovieSlots.h"
 #include "SWF/Cok6LoadHook.h"
 #include "Save/MenuOnlineCompatibilityHook.h"
 #include "UI/DebugOverlay.h"
@@ -80,7 +81,11 @@ DWORD WINAPI BootstrapThread(void* parameter) {
     } else {
         HookCrashers::Core::Logger::Error("Four graphics presets disabled: %s", HookCrashers::Core::GraphicsQuality::FailureReason());
     }
-
+    if (HookCrashers::SWF::MovieSlots::IsInstalled()) {
+        HookCrashers::Core::Logger::Info("SWF slots raised from 20 to 200");
+    } else {
+        HookCrashers::Core::Logger::Error("SWF slots stay at 20: %s", HookCrashers::SWF::MovieSlots::FailureReason());
+    }
 
     HookCrashers::Core::CrashHandler::Install(HookCrashers::Core::Logger::ModuleDirectory());
 
@@ -235,6 +240,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
                 return FALSE;
             }
             HookCrashers::Core::GraphicsQuality::Install();
+            HookCrashers::SWF::MovieSlots::Install();
         }
 
         HANDLE thread = CreateThread(nullptr, 0, BootstrapThread, module, 0, nullptr);

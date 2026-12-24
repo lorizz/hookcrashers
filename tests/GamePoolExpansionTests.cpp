@@ -84,6 +84,9 @@ void* FailReserve(std::size_t) { return nullptr; }
 // Address space with no free range of a whole arena.
 void* FragmentedReserve(std::size_t size) { return size >= 64 * MiB ? nullptr : ReservePages(size); }
 
+bool PlentyOfMemory() { return false; }
+bool ShortOfMemory() { return true; }
+
 #ifndef HC_POOL_HOOK_INTEGRATION
 int main(int argc, char** argv) {
     CHECK(argc == 2);
@@ -194,6 +197,26 @@ int main(int argc, char** argv) {
         CHECK(expanded.Free(block));
         expanded.Reset(&main.pool);
         std::puts("PASS smaller arena when no whole one fits");
+    }
+    for (const bool low : {false, true}) {
+        MainPool main(functions);
+        Expansion expanded(&functions, nullptr, ReservePages, ReleasePages, low ? ShortOfMemory : PlentyOfMemory);
+        expanded.Configure(main.pool.capacity + 4 * 64 * MiB);
+        void* blocks[4];
+        for (auto& block : blocks) { block = expanded.Allocate(&main.pool, 40 * MiB, true); CHECK(block); }
+        void* small = expanded.Allocate(&main.pool, 1 * MiB, true); // Shares the first arena.
+        CHECK(small && expanded.ArenaCount() == 4);
+        std::memset(small, 0x5A, 1 * MiB);
+        for (void* block : blocks) CHECK(expanded.Free(block));
+        CHECK(expanded.ArenaCount() == (low ? 1u : 2u));
+        CHECK(expanded.ExtraBytes() == (low ? 64u : 128u) * MiB);
+        CHECK(static_cast<std::uint8_t*>(small)[1 * MiB - 1] == 0x5A);
+        for (auto& block : blocks) { block = expanded.Allocate(&main.pool, 40 * MiB, true); CHECK(block); }
+        CHECK(expanded.ArenaCount() == 4 && expanded.Free(small));
+        for (void* block : blocks) CHECK(expanded.Free(block));
+        CHECK(expanded.ArenaCount() == (low ? 0u : 1u));
+        expanded.Reset(&main.pool);
+        std::puts("PASS empty arenas go back to Windows");
     }
     std::puts("ALL OFFLINE NATIVE ALLOCATOR TESTS PASSED (no game process launched)");
     return 0;

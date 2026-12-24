@@ -223,6 +223,10 @@
   <ItemGroup>
     <ClCompile Include="src\Core\GraphicsQuality.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="src\Core\GraphicsQuality.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="src\SWF\MovieSlots.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="src\SWF\MovieSlots.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\SWF\MovieSlotsInternal.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\Core\FileMemory.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\Core\GraphicsQualityInternal.h"><Filter>Header Files</Filter></ClInclude>
   </ItemGroup>
 </Project>

@@ -86,7 +86,7 @@ game_pool_mib: 1024
 | `channel` | `stable` or `testing`. Testing requires a valid `testing_key`; an invalid key resets the channel to stable. |
 | `show_external_console` | Open a separate Windows console with the log. |
 | `enable_overlay` / `overlay_toggle_key` | In-game log overlay (closed at startup); the key toggles it. |
-| `game_pool_mib` | Game memory budget in MiB: `0` disables the expansion, otherwise `576`–`1536`. The vanilla pool is 576 MiB; HookCrashers grows it on demand. |
+| `game_pool_mib` | Game memory budget in MiB: `0` disables the expansion, otherwise `576`–`3072`. The vanilla pool is 576 MiB; HookCrashers grows it on demand. |
 
 ### Texture quality
 
