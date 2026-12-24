@@ -77,7 +77,7 @@ testing_key: ""
 show_external_console: false
 enable_overlay: true
 overlay_toggle_key: Home
-game_pool_mib: 1024
+game_pool_mib: 3072
 texture_pages: true
 ```
 
@@ -87,7 +87,7 @@ texture_pages: true
 | `channel` | `stable` or `testing`. Testing requires a valid `testing_key`; an invalid key resets the channel to stable. |
 | `show_external_console` | Open a separate Windows console with the log. |
 | `enable_overlay` / `overlay_toggle_key` | In-game log overlay (closed at startup); the key toggles it. |
-| `game_pool_mib` | Game memory budget in MiB: `0` disables the expansion, otherwise `576`–`3072`. The vanilla pool is 576 MiB; HookCrashers grows it on demand. |
+| `game_pool_mib` | Game memory budget in MiB: `0` disables the expansion, otherwise `576`–`3072`. It is only a limit: the vanilla pool is 576 MiB and HookCrashers grows it when the game needs more. `1024`, the default before 5.3.4, counts as `3072`. |
 | `texture_pages` | Keep texture pixels outside the game's 4 GiB of memory, and the textures in video memory. `false` goes back to the game's way. Needs the game pool expansion. |
 
 ### Texture quality

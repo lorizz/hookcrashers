@@ -15,6 +15,8 @@
 namespace HookCrashers::Core::Config {
 namespace {
 
+constexpr unsigned long kOldDefaultPoolMiB = 1024;
+
 std::string JoinPath(const std::string& a, const std::string& b) {
     if (a.empty()) {
         return b;
@@ -70,7 +72,7 @@ void WriteDefaultConfig(const std::string& path) {
     file << "show_external_console: false\n";
     file << "enable_overlay: true\n";
     file << "overlay_toggle_key: Home\n";
-    file << "game_pool_mib: 1024\n";
+    file << "game_pool_mib: " << GamePoolExpansion::kMaxBudgetMiB << "\n";
     file << "texture_pages: true\n";
 }
 
@@ -99,6 +101,10 @@ void ApplyKeyValue(RuntimeConfig& config, const std::string& key, const std::str
         if (number && parsed > GamePoolExpansion::kMaxBudgetMiB) {
             config.gamePoolMiB = GamePoolExpansion::kMaxBudgetMiB;
             Logger::Warn("game_pool_mib %lu is over the maximum; using %u", parsed, config.gamePoolMiB);
+        } else if (number && parsed == kOldDefaultPoolMiB) {
+            // Written by HookCrashers itself in every file made before 5.3.4.
+            config.gamePoolMiB = GamePoolExpansion::kMaxBudgetMiB;
+            Logger::Info("game_pool_mib %lu is the old default; using %u", parsed, config.gamePoolMiB);
         } else if (number && (parsed == 0 || parsed >= GamePoolExpansion::kOriginalMiB)) {
             config.gamePoolMiB = static_cast<unsigned int>(parsed);
         } else {
