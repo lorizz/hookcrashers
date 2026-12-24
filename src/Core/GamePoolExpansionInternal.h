@@ -29,6 +29,17 @@ static_assert(offsetof(Pool, tag) == 0x18);
 static_assert(offsetof(Pool, alignment) == 0x20);
 static_assert(sizeof(Pool) == 0x6B0);
 
+// Bytes in use, from the statistics the native allocator keeps for each tag.
+inline std::uint32_t UsedBytes(const Pool& pool) {
+    std::uint32_t total = 0;
+    for (std::uint32_t tag = 1; tag <= 0x35; ++tag) {
+        std::uint32_t bytes;
+        std::memcpy(&bytes, reinterpret_cast<const std::uint8_t*>(&pool) + 0x428 + tag * 12, sizeof(bytes));
+        total += bytes;
+    }
+    return total;
+}
+
 using AllocateFn = void*(__thiscall*)(Pool*, int);
 using FreeFn = void(__thiscall*)(Pool*, void*);
 using ResetFn = void(__fastcall*)(Pool*);
@@ -189,6 +200,12 @@ public:
         ReleaseEmptyArenas();
     }
 
+    std::uint32_t ExtraUsedBytes() {
+        Lock lock(m_Lock);
+        std::uint32_t total = 0;
+        for (std::size_t i = 0; i < m_Count; ++i) total += UsedBytes(m_Arenas[i].pool);
+        return total;
+    }
     std::uint32_t ExtraBytes() const { return m_ExtraBytes; } // Tests/install-time only.
     std::size_t ArenaCount() const { return m_Count; }
 

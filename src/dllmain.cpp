@@ -8,6 +8,7 @@
 #include "Core/Config.h"
 #include "Core/CrashHandler.h"
 #include "Core/GamePoolExpansion.h"
+#include "Core/TexturePages.h"
 #include "Core/GraphicsQuality.h"
 #include "Core/Logger.h"
 #include "Core/ModLoader.h"
@@ -164,6 +165,7 @@ DWORD WINAPI BootstrapThread(void* parameter) {
     if (!HookCrashers::Core::GamePoolExpansion::Install(config.gamePoolMiB)) {
         HookCrashers::Core::Logger::Error("Game pool expansion could not be enabled; see allocator compatibility log");
     }
+    if (config.texturePages) HookCrashers::Core::TexturePages::Install();
 
     if (!HookCrashers::Characters::CurrentData::Install()) {
         HookCrashers::Core::Logger::Warn("Current character data API unavailable: capture hook not installed");
@@ -260,6 +262,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         HookCrashers::Localization::Remove();
         HookCrashers::Core::ModLoader::Shutdown(false);
         HookCrashers::Characters::CharacterExpansion::Remove();
+        HookCrashers::Core::TexturePages::Shutdown();
         HookCrashers::Core::GamePoolExpansion::Shutdown();
         HookCrashers::Core::CrashHandler::Uninstall();
         HookCrashers::Core::Logger::Shutdown();

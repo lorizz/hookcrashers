@@ -71,6 +71,7 @@ void WriteDefaultConfig(const std::string& path) {
     file << "enable_overlay: true\n";
     file << "overlay_toggle_key: Home\n";
     file << "game_pool_mib: 1024\n";
+    file << "texture_pages: true\n";
 }
 
 void ApplyKeyValue(RuntimeConfig& config, const std::string& key, const std::string& rawValue) {
@@ -104,6 +105,8 @@ void ApplyKeyValue(RuntimeConfig& config, const std::string& key, const std::str
             Logger::Warn("Invalid game_pool_mib '%s'; keeping %u (allowed: 0 or %u..%u)", value.c_str(),
                          config.gamePoolMiB, GamePoolExpansion::kOriginalMiB, GamePoolExpansion::kMaxBudgetMiB);
         }
+    } else if (normalizedKey == "texture_pages") {
+        config.texturePages = normalizedValue != "false" && normalizedValue != "0" && normalizedValue != "no";
     } else if (normalizedKey == "overlay_toggle_key" || normalizedKey == "overlaytogglekey") {
         if (normalizedValue == "home") config.overlayToggleKey = VK_HOME;
         else if (normalizedValue == "f10") config.overlayToggleKey = VK_F10;

@@ -78,6 +78,7 @@ show_external_console: false
 enable_overlay: true
 overlay_toggle_key: Home
 game_pool_mib: 1024
+texture_pages: true
 ```
 
 | Key | Meaning |
@@ -87,6 +88,7 @@ game_pool_mib: 1024
 | `show_external_console` | Open a separate Windows console with the log. |
 | `enable_overlay` / `overlay_toggle_key` | In-game log overlay (closed at startup); the key toggles it. |
 | `game_pool_mib` | Game memory budget in MiB: `0` disables the expansion, otherwise `576`–`3072`. The vanilla pool is 576 MiB; HookCrashers grows it on demand. |
+| `texture_pages` | Keep texture pixels outside the game's 4 GiB of memory, and the textures in video memory. `false` goes back to the game's way. Needs the game pool expansion. |
 
 ### Texture quality
 
