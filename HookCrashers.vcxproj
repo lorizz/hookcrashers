@@ -145,6 +145,7 @@
     <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\Config.cpp" />
     <ClCompile Include="src\Core\GamePoolExpansion.cpp" />
+    <ClCompile Include="src\Core\TexturePages.cpp" />
     <ClCompile Include="src\Core\Logger.cpp" />
     <ClCompile Include="src\Core\Memory.cpp" />
     <ClCompile Include="src\Core\ModLoader.cpp" />
@@ -162,6 +163,7 @@
     <ClCompile Include="src\SWF\InitSaveSystemBytecode.cpp" />
     <ClCompile Include="src\SWF\ShapeInjection.cpp" />
     <ClCompile Include="src\SWF\SWFStringTableExpansion.cpp" />
+    <ClCompile Include="src\SWF\MovieSlots.cpp" />
     <ClCompile Include="src\UI\DebugOverlay.cpp" />
     <ClCompile Include="src\UI\PromptApi.cpp" />
     <ClCompile Include="src\UI\SplashScreen.cpp" />
@@ -185,6 +187,12 @@
     <ClInclude Include="src\Core\Config.h" />
     <ClInclude Include="src\Core\GamePoolExpansion.h" />
     <ClInclude Include="src\Core\GamePoolExpansionInternal.h" />
+    <ClInclude Include="src\Core\SmallBlocks.h" />
+    <ClInclude Include="src\Core\TexturePages.h" />
+    <ClInclude Include="src\Core\TexturePagesInternal.h" />
+    <ClInclude Include="src\Core\FileMemory.h" />
+    <ClInclude Include="src\SWF\MovieSlots.h" />
+    <ClInclude Include="src\SWF\MovieSlotsInternal.h" />
     <ClInclude Include="src\Core\Logger.h" />
     <ClInclude Include="src\Core\Memory.h" />
     <ClInclude Include="src\Core\ModLoader.h" />

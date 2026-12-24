@@ -8,6 +8,7 @@
 #include "Core/Config.h"
 #include "Core/CrashHandler.h"
 #include "Core/GamePoolExpansion.h"
+#include "Core/TexturePages.h"
 #include "Core/GraphicsQuality.h"
 #include "Core/Logger.h"
 #include "Core/ModLoader.h"
@@ -18,6 +19,7 @@
 #include "Save/SaveSlots.h"
 #include "UI/SaveSlotMenu.h"
 #include "SWF/SWFStringTableExpansion.h"
+#include "SWF/MovieSlots.h"
 #include "SWF/Cok6LoadHook.h"
 #include "Save/MenuOnlineCompatibilityHook.h"
 #include "UI/DebugOverlay.h"
@@ -80,7 +82,11 @@ DWORD WINAPI BootstrapThread(void* parameter) {
     } else {
         HookCrashers::Core::Logger::Error("Four graphics presets disabled: %s", HookCrashers::Core::GraphicsQuality::FailureReason());
     }
-
+    if (HookCrashers::SWF::MovieSlots::IsInstalled()) {
+        HookCrashers::Core::Logger::Info("SWF slots raised from 20 to 200");
+    } else {
+        HookCrashers::Core::Logger::Error("SWF slots stay at 20: %s", HookCrashers::SWF::MovieSlots::FailureReason());
+    }
 
     HookCrashers::Core::CrashHandler::Install(HookCrashers::Core::Logger::ModuleDirectory());
 
@@ -159,6 +165,7 @@ DWORD WINAPI BootstrapThread(void* parameter) {
     if (!HookCrashers::Core::GamePoolExpansion::Install(config.gamePoolMiB)) {
         HookCrashers::Core::Logger::Error("Game pool expansion could not be enabled; see allocator compatibility log");
     }
+    if (config.texturePages) HookCrashers::Core::TexturePages::Install();
 
     if (!HookCrashers::Characters::CurrentData::Install()) {
         HookCrashers::Core::Logger::Warn("Current character data API unavailable: capture hook not installed");
@@ -235,6 +242,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
                 return FALSE;
             }
             HookCrashers::Core::GraphicsQuality::Install();
+            HookCrashers::SWF::MovieSlots::Install();
         }
 
         HANDLE thread = CreateThread(nullptr, 0, BootstrapThread, module, 0, nullptr);
@@ -254,6 +262,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         HookCrashers::Localization::Remove();
         HookCrashers::Core::ModLoader::Shutdown(false);
         HookCrashers::Characters::CharacterExpansion::Remove();
+        HookCrashers::Core::TexturePages::Shutdown();
         HookCrashers::Core::GamePoolExpansion::Shutdown();
         HookCrashers::Core::CrashHandler::Uninstall();
         HookCrashers::Core::Logger::Shutdown();
